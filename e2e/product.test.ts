@@ -958,6 +958,7 @@ describe("flow uninstall", () => {
         "  · kept flow.config.ts and the packs it imports — `flow init` wires this repo again.",
         "  next: `npm uninstall @jawache/flow` — removes the package.",
       ]);
+      expect(readFileSync(join(fresh, ".agents", "hooks.json"), "utf8"), "no command of flow's is left in Antigravity CLI's hooks file").not.toContain("flow hook");
       expect(git(fresh, ["config", "--get", "core.hooksPath"]).stdout, "core.hooksPath is unset").toBe("");
       for (const gone of [".githooks", ".flow", "node_modules"]) expect(existsSync(join(fresh, gone)), `${gone} is gone`).toBe(false);
       expect(existsSync(join(fresh, "flow.config.ts")), "the config stays").toBe(true);
