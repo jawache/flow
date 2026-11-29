@@ -132,9 +132,9 @@ interface Session {
   readonly transcript: () => string | null;
   readonly tokens: () => number;
   readonly turn: () => readonly TurnAction[];
-  /** The agent the session itself runs as, from the parent's transcript; null when it runs as none. */
+  /** The agent the session itself was started as, when the harness knows one: asked once per hook run. Null when it runs as none. */
   readonly sessionAgent: () => string | null;
-  /** The type the session itself was started as, when the harness knows one: read once for the session and kept in its state. Null for a subagent, which has its own. */
+  /** The type a category sees for the session itself (`Harness.typesSession`), asked once per hook run. Null for a subagent, which has its own. */
   readonly sessionType: () => string | null;
 }
 
@@ -159,6 +159,12 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
   const transcript = once((): string | null => (path === null ? null : readText(root, path)));
   const id = typeof payload.session_id === "string" && payload.session_id !== "" ? payload.session_id : "unknown";
   const who = agentOf(payload);
+  const sessionAgent = once((): string | null =>
+    harness.startedAs(() => {
+      const sent = typeof payload.transcript_path === "string" ? payload.transcript_path : "";
+      return sent === "" ? null : readText(root, sent);
+    }),
+  );
   return {
     harness,
     root,
@@ -178,12 +184,8 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
       return withShellChanges(actions, shellChangesOf(readRows(root, id), who.agent));
     }),
     // The PARENT's transcript, `transcript_path` as sent: the session's own agent is its record.
-    sessionAgent: once((): string | null => {
-      const sent = typeof payload.transcript_path === "string" ? payload.transcript_path : "";
-      const text = sent === "" ? null : readText(root, sent);
-      return text === null ? null : transcripts.sessionAgent(text);
-    }),
-    sessionType: once((): string | null => harness.sessionType()),
+    sessionAgent,
+    sessionType: () => (harness.typesSession ? sessionAgent() : null),
   };
 }
 
@@ -298,7 +300,7 @@ function eventWorld(root: string, session: Session, heldForBrief?: boolean, turn
  * ONE payload, judged. The live half of the pipeline, in the order the pieces become knowable.
  *
  * The shape is deliberately flat rather than a hook function per event: the events differ in what
- * they CARRY (toEvent's job) and in how their answer is rendered (toResult's job), and the middle —
+ * they CARRY (toEvent's job) and in how their answer is rendered (the harness's `reply`), and the middle —
  * load, classify, run, log — is identical for all of them. The old engine had five files here, and the
  * off switch, the session marker and the fault handling were each written out four or five times
  * with small differences nobody had chosen.
@@ -534,8 +536,8 @@ async function judge(args: {
 
     for (const event of all) {
       // A REFUSED CALL CARRIES NO NOTES, and this is the one place it is kept from them: a note is not
-      // judged for it, so `toResult` is handed none, and nothing is marked shown to stay silent until
-      // drift. A held TURN is the exception: its note is judged, and `toResult` passes it to the
+      // judged for it, so the reply is handed none, and nothing is marked shown to stay silent until
+      // drift. A held TURN is the exception: its note is judged, and the reply passes it to the
       // agent with the refusal.
       if (blocked.length > 0 && !ridesRefusal(event.moment)) continue;
       if (event.moment === "session") held = briefPending && load.ok && holdsForBrief(load.entries);

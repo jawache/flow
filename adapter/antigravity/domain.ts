@@ -145,17 +145,6 @@ export function subagentRecordPath(brain: string, parent: string, conversation: 
   return posix.join(brain, parent, ".system_generated", "subagents", `${conversation}.json`);
 }
 
-/**
- * `agy`'s record of a subagent, read, as found in the folder of the conversation `parent`: the record does not name its parent,
- * only the folder it is in does. Null when there is no record, or it is not JSON or an object.
- */
-export function subagentOf(raw: string | null, parent: string): Subagent | null {
-  const record = parseObject(raw);
-  if (record === null) return null;
-  const type = text(descriptorOf(record)["typeName"]);
-  return { parent, type: type === "" ? null : type };
-}
-
 /** The `subagentDescriptor` of a subagent's record: its type and its role. Empty when the record has none. */
 function descriptorOf(record: Record<string, unknown>): Record<string, unknown> {
   const descriptor = record["subagentDescriptor"];
@@ -278,18 +267,15 @@ export function compactionsIn(jsonl: string): number {
 
 /** What the agent did since the last thing a person typed: each file it wrote and each command it ran, in order. */
 export function turnActions(jsonl: string, root = ""): TurnAction[] {
-  const all = steps(jsonl);
-  const from = Math.max(0, all.map((step) => step.type).lastIndexOf("USER_INPUT"));
+  const items = conversation(jsonl);
   const out: TurnAction[] = [];
-  for (const step of all.slice(from)) {
-    const calls = step.record["tool_calls"];
-    if (!Array.isArray(calls)) continue;
-    for (const call of calls as { name?: unknown; args?: Record<string, unknown> }[]) {
-      const name = text(call.name);
-      const args = call.args ?? {};
-      if (EDIT_TOOLS.has(name) && text(args["Path"]) !== "") out.push({ did: "edit", path: relativise(text(args["Path"]), root) });
-      else if (name === SHELL_TOOL && text(args["CommandLine"]) !== "") out.push({ did: "run", command: text(args["CommandLine"]) });
-    }
+  for (const item of items.slice(items.findLastIndex((one) => one.kind === "prompt") + 1)) {
+    if (item.kind !== "call") continue;
+    const input = inputOf(item.name, item.args);
+    const path = text(input["file_path"]);
+    const command = text(input["command"]);
+    if (EDIT_TOOLS.has(item.name) && path !== "") out.push({ did: "edit", path: relativise(path, root) });
+    else if (item.name === SHELL_TOOL && command !== "") out.push({ did: "run", command });
   }
   return out;
 }

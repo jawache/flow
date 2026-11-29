@@ -9,19 +9,9 @@ import { readRows } from "../../engine/state.ts";
 import { runHook } from "../hook.ts";
 import type { HookPayload } from "../harness.ts";
 import type { Harness } from "../harness.ts";
+import type { HookEvent } from "../domain.ts";
 import { antigravity } from "./antigravity.ts";
 import { readStore, readTranscript } from "./store.ts";
-
-describe("Antigravity CLI as a harness", () => {
-  it("is chosen as `antigravity`, named for the prompt, found by its hooks file or `agy`, and needs nobody to trust a folder or approve a hook", () => {
-    expect(antigravity.id).toBe("antigravity");
-    expect(antigravity.name).toBe("Antigravity CLI");
-    expect(antigravity.detect).toEqual({ marker: ".agents/hooks.json", program: "agy" });
-    expect(antigravity.trustNote).toBeNull();
-    expect(antigravity.noHookNote).toBeNull();
-    expect(antigravity.events).toEqual(["session-start", "pre-tool-use", "post-tool-use", "pre-invocation", "stop"]);
-  });
-});
 
 describe("a hook run over payloads `agy` sent", () => {
   const config = `import { breadcrumb, command, defineConfig, definePack, guardrail, pack, session, turnEnd } from ${JSON.stringify(new URL("../../index.ts", import.meta.url).pathname)};
@@ -177,13 +167,15 @@ export default defineConfig([pack(demo)]);
 });
 
 describe("who is acting, under `agy`", () => {
-  const config = `import { breadcrumb, defineCategory, defineConfig, definePack, pack, session, spawnedAs, turnEnd } from ${JSON.stringify(new URL("../../index.ts", import.meta.url).pathname)};
+  const config = `import { breadcrumb, command, defineCategory, defineConfig, definePack, pack, session, spawnedAs, turnEnd } from ${JSON.stringify(new URL("../../index.ts", import.meta.url).pathname)};
 const builder = defineCategory("builder", spawnedAs({ types: ["builder"] }));
 const reviewer = defineCategory("reviewer", spawnedAs({ types: ["reviewer"] }));
 const demo = definePack("demo", {
   forBuilder: breadcrumb().at(session).for(builder).text("For the builder."),
   bye: breadcrumb().at(turnEnd).for(builder).text("Builder, sign off."),
   forReviewer: breadcrumb().at(session).for(reviewer).text("For the reviewer."),
+  history: breadcrumb().at(command).on("git log*").text("The journal owns the past."),
+  seeYou: breadcrumb().at(turnEnd).text("See you."),
 });
 export default defineConfig([pack(demo)]);
 `;
@@ -202,7 +194,7 @@ export default defineConfig([pack(demo)]);
   };
   const record = (brain: string, sub: string, type: string): void => { writeFileSync(join(brain, "parent", ".system_generated", "subagents", `${sub}.json`), JSON.stringify({ conversationId: sub, subagentDescriptor: { typeName: type } })); };
   const sent = (repo: string, brain: string, conversation: string, event: string): HookPayload => ({ conversationId: conversation, hookEventName: event, cwd: repo, artifactDirectoryPath: join(brain, conversation), transcriptPath: join(brain, conversation, "t.jsonl") });
-  const startedAs = (type: string | null): Harness => ({ ...antigravity, sessionType: () => type });
+  const startedAs = (type: string | null): Harness => ({ ...antigravity, startedAs: () => type });
 
   it("writes a subagent's rows in its parent's session log, with its conversation id as `agent` and its type as `agentType`", async () => {
     await withRepo(async (repo, brain) => {
@@ -218,10 +210,25 @@ export default defineConfig([pack(demo)]);
     });
   });
 
+  it("keeps a subagent's held note and held turn its own, and its parent's the parent's", async () => {
+    await withRepo(async (repo, brain) => {
+      record(brain, "sub-r", "reviewer");
+      const shell = { toolCall: { name: "run_command", args: { CommandLine: "git log --oneline" } } };
+      const hook = async (conversation: string, event: string, name: HookEvent, more: Record<string, unknown> = {}): Promise<string> =>
+        (await runHook(startedAs(null), name, { ...sent(repo, brain, conversation, event), ...more }, repo)).stdout;
+      await hook("sub-r", "PreToolUse", "pre-tool-use", shell);
+      expect(said(await hook("parent", "PreInvocation", "pre-invocation")), "the subagent's note is not the parent's").toBe("");
+      expect(said(await hook("sub-r", "PreInvocation", "pre-invocation"))).toContain("The journal owns the past.");
+      expect(JSON.parse(await hook("sub-r", "Stop", "stop")), "the subagent's turn is held").toMatchObject({ decision: "continue" });
+      expect(JSON.parse(await hook("parent", "Stop", "stop")), "its being held did not let the parent's hand-back through").toMatchObject({ decision: "continue" });
+      expect(await hook("sub-r", "Stop", "stop"), "its next hand-back is let through").toBe("");
+    });
+  });
+
   it("asks for the session's type once, and keeps it for the session's later hooks", async () => {
     await withRepo(async (repo, brain) => {
       let asked = 0;
-      const once: Harness = { ...antigravity, sessionType: () => (++asked === 1 ? "builder" : null) };
+      const once: Harness = { ...antigravity, startedAs: () => (++asked === 1 ? "builder" : null) };
       expect(said((await runHook(once, "session-start", sent(repo, brain, "parent", "SessionStart"), repo)).stdout)).toContain("For the builder.");
       expect(JSON.parse((await runHook(once, "stop", sent(repo, brain, "parent", "Stop"), repo)).stdout)).toMatchObject({ decision: "continue", reason: expect.stringContaining("Builder, sign off.") });
       expect(asked, "the second hook did not ask").toBe(1);

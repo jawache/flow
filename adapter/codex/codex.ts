@@ -33,7 +33,9 @@ export const codex: Harness = {
   reply: toResult,
   saysHeld: true,
   showsAt: null,
-  sessionType: () => null,
+  // Codex has no `--agent`: the main session has no type.
+  startedAs: () => null,
+  typesSession: false,
   projectRoot,
   machineSettingsPath,
   // A Codex agent changes files through the shell: no tool call names one.
@@ -45,8 +47,6 @@ export const codex: Harness = {
     compactions: () => 0,
     turn: turnActions,
     brief: briefHead,
-    // Codex has no `--agent`: the main session has no type.
-    sessionAgent: () => null,
     readStore,
     readTranscript,
     events: parseEvents,

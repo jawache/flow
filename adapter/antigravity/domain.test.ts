@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import type { HookPayload } from "../harness.ts";
 import { refused, sessionFactsFrom, type Answer } from "../domain.ts";
 import { spawnedAs } from "../../index.ts";
-import { HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, classifyStore, compactionsIn, editedFile, hookCommand, hooksFile, parseEvents, psLine, readPayload, replyOf, requestsOf, spawnMeta, spawnsOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, transcriptHead, turnActions, walksOn } from "./domain.ts";
+import { HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, classifyStore, compactionsIn, editedFile, hookCommand, hooksFile, parseEvents, psLine, readPayload, replyOf, requestsOf, spawnMeta, spawnsOf, startedAs, subagentRecordPath, tokensFromTranscript, transcriptHead, turnActions, walksOn } from "./domain.ts";
 
 /** Payloads `agy` 1.5.19 gave a hook in the probe of flow-38: a `SessionStart`, a `PreToolUse` of `run_command` and of `read_file`, and the two `Stop`s around a held turn. */
 const [started, ranCommand, readFile, firstStop, secondStop] = readFileSync(new URL("../../__fixtures__/agy-payloads.jsonl", import.meta.url), "utf8")
@@ -251,15 +251,6 @@ describe("the transcript", () => {
 });
 
 describe("who is acting", () => {
-  it("reads a subagent's parent and the type its parent started it as from the record `agy` wrote for it", () => {
-    expect(subagentOf(subagentRecord, "a0edf4a5")).toEqual({ parent: "a0edf4a5", type: "reviewer" });
-    expect(subagentOf("{}", "p1"), "a record with no type is a subagent of an unknown type").toEqual({ parent: "p1", type: null });
-  });
-
-  it("reads no subagent from a missing record, or one that is not JSON or not an object", () => {
-    for (const raw of [null, "", "{not json", "[]", "7"]) expect(subagentOf(raw, "p1"), String(raw)).toBeNull();
-  });
-
   it("finds a record in the folder of the conversation that spawned the subagent, under the folder above the payload's own", () => {
     const own = { conversationId: "sub", artifactDirectoryPath: "/home/me/.gemini/antigravity-cli/brain/sub" } as HookPayload;
     expect(brainOf(own)).toBe("/home/me/.gemini/antigravity-cli/brain");

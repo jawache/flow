@@ -52,7 +52,11 @@ export const claudeCode: Harness = {
   reply: toResult,
   saysHeld: true,
   showsAt: null,
-  sessionType: () => null,
+  startedAs: (parentTranscript) => {
+    const text = parentTranscript();
+    return text === null ? null : agentSettingOf(text);
+  },
+  typesSession: false,
   projectRoot,
   machineSettingsPath,
   editedFile,
@@ -63,7 +67,6 @@ export const claudeCode: Harness = {
     compactions: () => 0,
     turn: turnActions,
     brief: briefHead,
-    sessionAgent: agentSettingOf,
     readStore,
     readTranscript,
     events: parseEvents,

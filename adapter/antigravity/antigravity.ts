@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { projectRoot } from "../shell.ts";
 import type { Harness, HookPayload } from "../harness.ts";
 import { readStore, readTranscript } from "./store.ts";
-import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hooksFile, parseEvents, psLine, readPayload, replyOf, requestsOf, spawnMeta, spawnsOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, transcriptHead, turnActions, walksOn, type Subagent } from "./domain.ts";
+import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hooksFile, parseEvents, psLine, readPayload, replyOf, requestsOf, spawnMeta, spawnsOf, startedAs, subagentRecordPath, tokensFromTranscript, transcriptHead, turnActions, walksOn, type Subagent } from "./domain.ts";
 
 /** The machine-wide hooks file. flow wrote nothing for Antigravity CLI there, so a run of `flow uninstall --machine` finds nothing of flow's in it. */
 function machineSettingsPath(): string {
@@ -32,7 +32,10 @@ function subagentOfPayload(payload: HookPayload): Subagent | null {
   try {
     for (const parent of readdirSync(brain)) {
       const file = subagentRecordPath(brain, parent, conversation);
-      if (existsSync(file)) return subagentOf(readFileSync(file, "utf8"), parent);
+      if (existsSync(file)) {
+        const meta = spawnMeta(readFileSync(file, "utf8"));
+        return meta === null ? null : { parent, type: meta.agentType };
+      }
     }
   } catch {
     /* no folder, no record: the conversation is a session */
@@ -71,7 +74,8 @@ export const antigravity: Harness = {
   delivers: { guard: ["command", "commit", "turn-end"], brief: ["session", "file-change", "command", "turn-end"] },
   claims: claimsPayload,
   read: (payload) => readPayload(payload, subagentOfPayload(payload)),
-  sessionType: () => startedAs(ancestorCommandLines()),
+  startedAs: () => startedAs(ancestorCommandLines()),
+  typesSession: true,
   reply: replyOf,
   // `agy` sends `continuationActive`, which was false at the `Stop` that follows a held turn.
   saysHeld: false,
@@ -87,7 +91,6 @@ export const antigravity: Harness = {
     compactions: compactionsIn,
     turn: turnActions,
     brief: () => "",
-    sessionAgent: () => null,
     readStore,
     readTranscript,
     events: parseEvents,

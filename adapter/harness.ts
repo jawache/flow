@@ -10,7 +10,7 @@
 // FIVE THINGS FLOW ASKS OF A HARNESS, and the interface has one member for each:
 //
 //   the events it is called with   `events`, and `claims` tells its payload from another's → HookPayload
-//   the replies flow gives         `HookResult`: stdout, stderr, an exit code
+//   the replies flow gives         `reply`: the run's Answer as a `HookResult`: stdout, stderr, an exit code
 //   registering                    `registering`: where the harness's settings live, what flow adds
 //   the type of the agent acting   carried in what `run` hands the engine (`AgentOf`, engine/domain.ts)
 //   the transcript reads           `transcripts`: the harness's store, read after the fact, and the
@@ -31,9 +31,9 @@ import type { Answer, HookEvent } from "./domain.ts";
 export interface HookResult {
   /** stdout — a JSON decision the host reads. Empty means nothing to say. */
   readonly stdout: string;
-  /** stderr — the refusal, shown to the model on exit 2 and to the human otherwise. */
+  /** stderr — the refusal, shown to the model on exit 2 (Claude Code, Codex), and to the human otherwise. */
   readonly stderr: string;
-  /** 0 allows; 2 blocks. Never anything else — those are the host's two codes. */
+  /** 0 allows, or carries a refusal on stdout for a harness that reads one there; 2 blocks. Never anything else — those are the host's two codes. */
   readonly exitCode: 0 | 2;
 }
 
@@ -252,8 +252,6 @@ export interface Transcripts {
   readonly turn: (jsonl: string, root: string) => TurnAction[];
   /** The brief a session was started with, whole: what a category recognises a generic spawn by. */
   readonly brief: (jsonl: string) => string;
-  /** The agent the session itself runs as (`--agent`, or its setting), read from the parent's transcript; null when it runs as none. */
-  readonly sessionAgent: (jsonl: string) => string | null;
   /**
    * The store as it stands for a working directory. A missing folder is a fact, not an error. A `dir` names
    * a copy kept elsewhere, laid out as the harness lays out its own, and is read in place of the harness's folder.
@@ -293,7 +291,7 @@ export interface Harness {
   readonly events: readonly string[];
   /** The moments it delivers. */
   readonly delivers: Delivered;
-  /** Is this payload this harness's? Two harnesses call the same `flow hook <event>`, so the payload says which one did. */
+  /** Is this payload this harness's? Every harness calls the same `flow hook <event>`, so the payload says which one did. */
   readonly claims: (payload: HookPayload) => boolean;
   /**
    * The payload as the shared run reads it. Claude Code and Codex send the shape `HookPayload` names, and
@@ -313,11 +311,16 @@ export interface Harness {
    */
   readonly showsAt: HookEvent | null;
   /**
-   * The type the session was started as, read from outside the payload, or null when it has none. Asked once per hook run, and
-   * only for a session that wears a category. Claude Code names one (`agent_type`, for a session started with `claude --agent`) and
-   * flow does not use it for categories today, so it answers null; so does Codex.
+   * The agent the session itself was started as (`--agent`, or its setting), or null when it runs as none. Asked once per hook run.
+   * `parentTranscript` reads the session's own transcript as the payload names it, for a harness that records the agent there (Claude Code);
+   * a harness that learns it elsewhere (`agy`, from its ancestors' command lines) never calls it, and Codex has no `--agent`.
    */
-  readonly sessionType: () => string | null;
+  readonly startedAs: (parentTranscript: () => string | null) => string | null;
+  /**
+   * Does a category see the agent the session was started as? Only `agy` says yes today: Claude Code names one and flow does not use it for categories.
+   * It is asked, once, only for a session that wears a category.
+   */
+  readonly typesSession: boolean;
   /** The repo a hook stands in, from the folder the harness ran it in. */
   readonly projectRoot: (cwd: string) => string;
   /** How `flow init` finds the harness in a repo: what it leaves there, as the prompt names it (a folder ends in `/`), and its program on the `PATH`. */
