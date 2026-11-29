@@ -1,6 +1,6 @@
 # flow
 
-**Guardrails and breadcrumbs for AI coding agents, written as code.** A guardrail refuses a commit or a command. A breadcrumb is text shown to the agent when it applies. The rules are one TypeScript file in your repo. When a commit or a command breaks a rule, flow refuses it and tells the agent why, in your words. flow works with [Claude Code](https://claude.com/claude-code) and [Codex](https://developers.openai.com/codex), and its commit rules run for people too.
+**Guardrails and breadcrumbs for AI coding agents, written as code.** A guardrail refuses a commit or a command. A breadcrumb is text shown to the agent when it applies. The rules are one TypeScript file in your repo. When a commit or a command breaks a rule, flow refuses it and tells the agent why, in your words. flow works with [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex) and Antigravity CLI, and its commit rules run for people too.
 
 Instructions in an `AGENTS.md` or `CLAUDE.md` file are advice: an agent can misread or skip them, more often as a session grows long. A flow guardrail runs every time, at the moment it applies, and a refused action does not happen.
 

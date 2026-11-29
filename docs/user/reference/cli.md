@@ -178,10 +178,10 @@ For Codex with no hook run, the line names the two [trust gates](./glossary.md#t
 | `1` | **the report is no** — `flow status` found a fitting missing, `flow test` found a case that fails, or `flow facts`, `flow replay`, `flow init` or `flow uninstall` could not finish, as listed below |
 | `2` | **refused** — a rule blocked, or the config would not load, or a top-level verb was misused |
 
-A hook has two codes: 0 lets the action go ahead, and 2 refuses it and shows standard error to the agent.
+A hook of Claude Code or Codex has two codes: 0 lets the action go ahead, and 2 refuses it and shows standard error to the agent. A hook of Antigravity CLI exits 0, and refuses in its JSON output ([flow under Antigravity CLI](./antigravity.md#what-flow-writes-back)).
 
-- **A blocked action** exits 2, from every hook of a harness and from the git hook, with the message on standard error.
-- **A config that does not load** exits 2 from the git hook only. Every hook of a harness exits 0: `pre-tool-use`, `post-tool-use`, `session-start` and `subagent-start` pass the load error to the agent as added text, and `stop` and `subagent-stop` write it to standard error and let the turn end.
+- **A blocked action** exits 2, from every hook of Claude Code and Codex and from the git hook, with the message on standard error.
+- **A config that does not load** exits 2 from the git hook only. Every hook of a harness exits 0: `pre-tool-use`, `post-tool-use`, `session-start`, `subagent-start` and `pre-invocation` pass the load error to the agent as added text, and `stop` and `subagent-stop` write it to standard error and let the turn end.
 
 These commands exit 1:
 

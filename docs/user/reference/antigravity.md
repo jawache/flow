@@ -52,7 +52,7 @@ No payload names the type of agent that is acting.
 
 ## The transcript
 
-Antigravity CLI names the conversation's transcript in each payload: `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl`. A subagent's conversation has its own.
+Antigravity CLI names the conversation's transcript in each payload: `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript_full.jsonl`. A subagent's conversation has its own.
 
 - **The context size** is read from the tokens of its last model step, for `driftTokens`.
 - **A compaction** is read from its `CHECKPOINT` steps.
@@ -62,7 +62,7 @@ flow writes nothing to a transcript.
 
 ## What differs from Claude Code
 
-- **A breadcrumb of the `file-change` or `command` moment is shown before the model's next request,** not with the tool's result. The agent reads it before its next call.
+- **A breadcrumb of the `file-change` or `command` moment, and the load error, are shown before the model's next request,** not with the tool's result. The agent reads them before its next call.
 - **No hook runs at a compaction.** flow reads the compaction from the transcript before the model's next request, and shows each `session` breadcrumb again then.
 - **A hook that fails refuses the call.** When the hooks cannot find `flow`, Antigravity CLI refuses every shell command.
 
