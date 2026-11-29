@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { projectRoot } from "../shell.ts";
 import type { Harness, Store } from "../harness.ts";
-import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, hooksFile } from "./domain.ts";
+import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, hooksFile, readPayload, replyOf } from "./domain.ts";
 
 /** The machine-wide hooks file. flow wrote nothing for Antigravity CLI there, so a run of `flow uninstall --machine` finds nothing of flow's in it. */
 function machineSettingsPath(): string {
@@ -30,9 +30,13 @@ export const antigravity: Harness = {
   trustNote: null,
   noHookNote: null,
   events: HOOK_WORDS,
-  // What the hooks deliver is widened as each one is made to answer: today the commit, which git delivers.
-  delivers: { guard: ["commit"], brief: [] },
+  // What the hooks deliver is widened as each one is made to answer: the commit, which git delivers, and what flow answers at a command, a session start and a hand-back.
+  delivers: { guard: ["command", "commit", "turn-end"], brief: ["session", "turn-end"] },
   claims: claimsPayload,
+  read: readPayload,
+  reply: replyOf,
+  // `agy` sends `continuationActive`, which was false at the `Stop` that follows a held turn.
+  saysHeld: false,
   projectRoot,
   machineSettingsPath,
   editedFile: () => null,

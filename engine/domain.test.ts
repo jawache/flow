@@ -1207,6 +1207,8 @@ describe("a session × agent's own state", () => {
     expect(readState('{"marks":{},"heldForBrief":true}')).toEqual({ marks: {}, heldForBrief: true });
     expect(readState('{"marks":{},"heldForBrief":"yes"}')).toEqual({ marks: {} });
     expect(readState('{"marks":{},"heldForBrief":false}')).toEqual({ marks: {} });
+    expect(readState('{"marks":{},"turnHeld":true}')).toEqual({ marks: {}, turnHeld: true });
+    expect(readState('{"marks":{},"turnHeld":"yes"}')).toEqual({ marks: {} });
   });
 });
 

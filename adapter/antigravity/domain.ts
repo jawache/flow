@@ -13,8 +13,8 @@
 // So the shared reading and writing of a hooks file (`hooksFileOf`, ../domain.ts) is told where the events are,
 // in the hook named for flow, and which of them hold a command alone.
 
-import { hookLine, hooksFileOf, type HookEvent, type HooksFileHook } from "../domain.ts";
-import type { HookPayload, Registering } from "../harness.ts";
+import { contextOf, hookLine, hooksFileOf, text, type HookEvent, type HooksFileHook } from "../domain.ts";
+import type { HookPayload, HookResult, Registering } from "../harness.ts";
 
 /**
  * Is this payload Antigravity CLI's? Its payloads name the conversation as `conversationId`, which Claude Code
@@ -97,3 +97,49 @@ export const hooksFile: Pick<Registering, "registrations" | "hooks" | "registere
   withRegistrations: shared.withRegistrations,
   withoutRegistrations,
 };
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+// THE PAYLOAD AND THE REPLY — Antigravity CLI's words for what the shared hook run reads and says
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+
+/** Antigravity CLI's shell tool. The shared run knows a shell command by the name `Bash`. */
+const SHELL_TOOL = "run_command";
+
+/**
+ * A payload as the shared hook run reads it: the conversation, the transcript and the tool call, named as the
+ * run names them. Everything Antigravity CLI sent stays beside them.
+ */
+export function readPayload(payload: HookPayload): HookPayload {
+  const call = payload["toolCall"];
+  const held = call && typeof call === "object" && !Array.isArray(call) ? (call as Record<string, unknown>) : {};
+  const args = held["args"] && typeof held["args"] === "object" && !Array.isArray(held["args"]) ? (held["args"] as Record<string, unknown>) : {};
+  const name = text(held["name"]);
+  return {
+    ...payload,
+    session_id: text(payload["conversationId"]),
+    transcript_path: text(payload["transcriptPath"]),
+    hook_event_name: text(payload["hookEventName"]),
+    ...(name === "" ? {} : { tool_name: name === SHELL_TOOL ? "Bash" : name, tool_input: name === SHELL_TOOL ? { ...args, command: text(args["CommandLine"]) } : args }),
+  };
+}
+
+/**
+ * What the shared run answered, in Antigravity CLI's words. Its hook answers on standard output as JSON, and
+ * exit codes are read as a fault:
+ *
+ *   a command refused      `decision: "deny"`, with the guardrail's message as the `reason`
+ *   a command let run      `decision: "allow"`: a `PreToolUse` hook that prints nothing runs it, and one that prints `{}` refuses it
+ *   a turn held open       `decision: "continue"`, with the message, or the breadcrumb to read, as the `reason`
+ *   a breadcrumb shown     `injectSteps`, with the breadcrumb as a `systemMessage`
+ */
+export function replyOf(hook: string, result: HookResult): HookResult {
+  const prose = contextOf(result.stdout);
+  const said = (reply: Record<string, unknown>, stderr = ""): HookResult => ({ stdout: JSON.stringify(reply), stderr, exitCode: 0 });
+  const inject = prose === "" ? {} : { injectSteps: [{ systemMessage: { systemMessage: prose } }] };
+  if (hook === "pre-tool-use") return result.exitCode === 2 ? said({ decision: "deny", reason: result.stderr.trim() }) : said({ decision: "allow", ...inject }, result.stderr);
+  if (hook === "stop" || hook === "subagent-stop") {
+    if (result.exitCode === 2) return said({ decision: "continue", reason: result.stderr.trim() });
+    return prose === "" ? { ...result, stdout: "" } : said({ decision: "continue", reason: prose }, result.stderr);
+  }
+  return prose === "" ? { ...result, exitCode: 0 } : said(inject, result.stderr);
+}

@@ -24,7 +24,7 @@ import { basename, dirname, join, posix } from "node:path";
 import { type Category, refusalText, type LoadResult, type Settings, type TurnAction } from "../language/domain.ts";
 import { brief, categoriesIn, DELETED, guard, recorder, runRows, type AgentOf, type Identity, type Marks, type Notice, type Outcome, type RecordedStep, type Row, type SessionState, type Tree } from "../engine/domain.ts";
 import { appendRows, appendSteps, keepOutputs, isOff, isRecording, loadState, readRows, stickyIdentity, updateState, writeMarker } from "../engine/state.ts";
-import { agentOf, ALLOW, awaitsBrief, changeEvents, changeRow, commitRange, folderChanges, foldersToLook, hermeticEnv, holdsForBrief, isHookEvent, namedChange, nothingBound, noticesThatCouldShow, outsideOf, opensCall, reachesAnotherWorktree, readFault, ridesRefusal, sessionFactsFrom, shellChangesOf, shellReadRows, statusPaths, toEvent, toResult, toolRow, whileBroken, withShellChanges, workedPaths, worktreeFolders, worktreesWorkedIn, type AdapterEvent, type Answer, type BriefAdapterEvent, type EventWorld, type HookEvent, type Refused, type Shown } from "./domain.ts";
+import { agentOf, ALLOW, awaitsBrief, changeEvents, changeRow, commitRange, folderChanges, foldersToLook, hermeticEnv, holdsForBrief, holdsTurn, isHookEvent, namedChange, nothingBound, noticesThatCouldShow, outsideOf, opensCall, reachesAnotherWorktree, readFault, ridesRefusal, sessionFactsFrom, shellChangesOf, shellReadRows, statusPaths, toEvent, toResult, toolRow, whileBroken, withShellChanges, workedPaths, worktreeFolders, worktreesWorkedIn, type AdapterEvent, type Answer, type BriefAdapterEvent, type EventWorld, type HookEvent, type Refused, type Shown } from "./domain.ts";
 import type { Harness, HookPayload, HookResult } from "./harness.ts";
 import { currentBranch, loadRegime, readText, realWorld } from "./shell.ts";
 
@@ -300,7 +300,22 @@ function eventWorld(root: string, session: Session, heldForBrief?: boolean): Eve
  * off switch, the session marker and the fault handling were each written out four or five times
  * with small differences nobody had chosen.
  */
-export async function runHook(harness: Harness, hook: HookEvent, payload: HookPayload, root: string): Promise<HookResult> {
+export async function runHook(harness: Harness, hook: HookEvent, sent: HookPayload, root: string): Promise<HookResult> {
+  const payload = harness.read(sent);
+  const handsBack = hook === "stop" || hook === "subagent-stop";
+  const who = agentOf(payload).agent;
+  const id = typeof payload.session_id === "string" && payload.session_id !== "" ? payload.session_id : "unknown";
+  // A harness whose payload does not say a hook held the turn open is told so by what flow kept: a turn it held is let through.
+  const remembers = handsBack && !harness.saysHeld && id !== "unknown";
+  const wasHeld = remembers && loadState(root, id, who).turnHeld === true;
+  const result = await run(harness, hook, wasHeld ? { ...payload, stop_hook_active: true } : payload, root);
+  const held = remembers && holdsTurn(result);
+  if (remembers && held !== wasHeld) updateState(root, id, who, (state) => ({ ...state, turnHeld: held ? true : undefined }));
+  return harness.reply(hook, result);
+}
+
+/** One payload, in the shared run's words, judged. `runHook` is this, and what a harness's own dialect needs on either side of it. */
+async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root: string): Promise<HookResult> {
   const regime = await loadRegime(root);
   if (regime.kind === "none") return ALLOW;
 

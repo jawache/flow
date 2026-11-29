@@ -292,6 +292,22 @@ export interface Harness {
   readonly delivers: Delivered;
   /** Is this payload this harness's? Two harnesses call the same `flow hook <event>`, so the payload says which one did. */
   readonly claims: (payload: HookPayload) => boolean;
+  /**
+   * The payload as the shared run reads it. Claude Code and Codex send the shape `HookPayload` names, and
+   * return it as it is; a harness that names the fields otherwise says here what each one is.
+   */
+  readonly read: (payload: HookPayload) => HookPayload;
+  /**
+   * What the shared run answered, in the harness's own words. The shared run answers as Claude Code and Codex
+   * read it: exit 2 and the reason on standard error to refuse, a decision object to add context.
+   * `hook` is the event's word, `session-start`, `pre-tool-use`, `stop`.
+   */
+  readonly reply: (hook: string, result: HookResult) => HookResult;
+  /**
+   * Does the harness's `Stop` payload say a hook already held the turn open (`stop_hook_active`)? When it does not,
+   * flow remembers that it held one, and lets the next hand-back through.
+   */
+  readonly saysHeld: boolean;
   /** The repo a hook stands in, from the folder the harness ran it in. */
   readonly projectRoot: (cwd: string) => string;
   /** How `flow init` finds the harness in a repo: what it leaves there, as the prompt names it (a folder ends in `/`), and its program on the `PATH`. */

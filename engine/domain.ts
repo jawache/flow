@@ -794,6 +794,11 @@ export interface SessionState {
    * first tool call that runs. Absent means nothing is held.
    */
   readonly heldForBrief?: true | undefined;
+  /**
+   * This agent's last hand-back was held open by flow, and has not been handed back since. Kept only for a harness whose
+   * `Stop` payload does not say a hook held the turn: its next hand-back is let through. Absent means it was not.
+   */
+  readonly turnHeld?: true | undefined;
 }
 
 /**
@@ -813,7 +818,7 @@ export function readState(text: string | null | undefined): SessionState {
     return { marks: {} };
   }
   if (typeof raw !== "object" || raw === null) return { marks: {} };
-  const held = raw as { categories?: unknown; marks?: unknown; trees?: unknown; heldForBrief?: unknown };
+  const held = raw as { categories?: unknown; marks?: unknown; trees?: unknown; heldForBrief?: unknown; turnHeld?: unknown };
   const strings = (value: unknown): string[] | undefined =>
     Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
   const categories = strings(held.categories);
@@ -832,6 +837,7 @@ export function readState(text: string | null | undefined): SessionState {
     marks,
     ...(Object.keys(trees).length === 0 ? {} : { trees }),
     ...(held.heldForBrief === true ? { heldForBrief: true } : {}),
+    ...(held.turnHeld === true ? { turnHeld: true } : {}),
   };
 }
 

@@ -4016,6 +4016,21 @@ export function toResult(hook: HookEvent, answer: Answer): HookResult {
   return { stdout: decision(hook, prose), stderr: "", exitCode: 0 };
 }
 
+/** The context a result adds, as `decision` wrote it: the prose of its decision object, or nothing. */
+export function contextOf(stdout: string): string {
+  try {
+    const held = (JSON.parse(stdout) as { hookSpecificOutput?: { additionalContext?: unknown } }).hookSpecificOutput;
+    return text(held?.additionalContext);
+  } catch {
+    return "";
+  }
+}
+
+/** Does this result, to a hand-back, hold the turn open: a refusal, or a breadcrumb for the agent to read? */
+export function holdsTurn(result: HookResult): boolean {
+  return result.exitCode === 2 || contextOf(result.stdout) !== "";
+}
+
 /** Hand the agent some context and allow — the one shape every steering rail emits. */
 export function decision(hook: HookEvent, additionalContext: string): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: HOST_EVENT[hook], additionalContext } });

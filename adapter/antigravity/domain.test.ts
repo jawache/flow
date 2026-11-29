@@ -6,7 +6,15 @@
 // matcher with its commands under the other two.
 
 import { describe, it, expect } from "vitest";
-import { HOST_SURFACE, REPO_HOOKS, claimsPayload, hookCommand, hooksFile } from "./domain.ts";
+import { readFileSync } from "node:fs";
+import type { HookPayload } from "../harness.ts";
+import { HOST_SURFACE, REPO_HOOKS, claimsPayload, hookCommand, hooksFile, readPayload, replyOf } from "./domain.ts";
+
+/** Payloads `agy` 1.5.19 gave a hook in the probe of flow-38: a `SessionStart`, a `PreToolUse` of `run_command` and of `read_file`, and the two `Stop`s around a held turn. */
+const [started, ranCommand, readFile, firstStop, secondStop] = readFileSync(new URL("../../__fixtures__/agy-payloads.jsonl", import.meta.url), "utf8")
+  .trim()
+  .split("\n")
+  .map((line) => JSON.parse(line) as HookPayload);
 
 const { registrations, hooks: costs, registeredEvents, staleRegistrations, bareRegistrations, withRegistrations, withoutRegistrations } = hooksFile;
 
@@ -131,5 +139,62 @@ describe("taking flow out of the hooks file", () => {
     const file = { lint: { Stop: [{ type: "command", command: "./lint.sh" }] } };
     expect(withoutRegistrations(file)).toEqual({ settings: file, removed: [] });
     expect(withoutRegistrations({}).removed).toEqual([]);
+  });
+});
+
+describe("a payload as the shared run reads it", () => {
+  it("names the conversation, the transcript, the folder and the shell line, and keeps what else was sent", () => {
+    const read = readPayload(ranCommand as HookPayload);
+    expect(read.session_id).toBe(ranCommand?.["conversationId"]);
+    expect(read.transcript_path).toBe(ranCommand?.["transcriptPath"]);
+    expect(read.cwd).toBe(ranCommand?.["cwd"]);
+    expect(read.hook_event_name).toBe("PreToolUse");
+    expect(read.tool_name).toBe("Bash");
+    expect(read.tool_input?.["command"]).toBe("echo forbidden");
+    expect(read["conversationId"]).toBe(ranCommand?.["conversationId"]);
+  });
+
+  it("calls a tool that is not the shell by its own name, with its arguments", () => {
+    const read = readPayload(readFile as HookPayload);
+    expect(read.tool_name).toBe("read_file");
+    expect(read.tool_input).toEqual((readFile?.["toolCall"] as { args: unknown }).args);
+  });
+
+  it("names no tool at a start or a hand-back", () => {
+    for (const payload of [started, firstStop, secondStop]) expect(readPayload(payload as HookPayload).tool_name).toBeUndefined();
+  });
+});
+
+describe("what the shared run answered, in Antigravity CLI's words", () => {
+  const refusal = { stdout: "", stderr: "\nA command was refused:\n\nNever force-push.\n\nChange it.\n", exitCode: 2 as const };
+  const note = { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: "# breadcrumb: demo.hello (session)\nHello." } }), stderr: "", exitCode: 0 as const };
+  const nothing = { stdout: "", stderr: "", exitCode: 0 as const };
+
+  it("refuses a command with `decision: deny` and the message as the reason, and exits 0", () => {
+    const said = replyOf("pre-tool-use", refusal);
+    expect(JSON.parse(said.stdout)).toEqual({ decision: "deny", reason: "A command was refused:\n\nNever force-push.\n\nChange it." });
+    expect(said.exitCode).toBe(0);
+    expect(said.stderr).toBe("");
+  });
+
+  it("lets a command run with `decision: allow`, since `{}` would refuse it", () => {
+    expect(JSON.parse(replyOf("pre-tool-use", nothing).stdout)).toEqual({ decision: "allow" });
+  });
+
+  it("shows a breadcrumb as `injectSteps` holding a `systemMessage`", () => {
+    const text = "# breadcrumb: demo.hello (session)\nHello.";
+    expect(JSON.parse(replyOf("session-start", note).stdout)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: text } }] });
+    expect(JSON.parse(replyOf("pre-tool-use", note).stdout)).toEqual({ decision: "allow", injectSteps: [{ systemMessage: { systemMessage: text } }] });
+  });
+
+  it("holds a turn open with `decision: continue`: the guardrail's message, or the breadcrumb to read, as the reason", () => {
+    expect(JSON.parse(replyOf("stop", refusal).stdout)).toEqual({ decision: "continue", reason: "A command was refused:\n\nNever force-push.\n\nChange it." });
+    expect(JSON.parse(replyOf("stop", note).stdout)).toEqual({ decision: "continue", reason: "# breadcrumb: demo.hello (session)\nHello." });
+  });
+
+  it("says nothing at a hand-back it lets through, and never exits 2 outside a refusal of a command", () => {
+    expect(replyOf("stop", nothing)).toEqual(nothing);
+    expect(replyOf("post-tool-use", { ...refusal }).exitCode).toBe(0);
+    expect(replyOf("session-start", nothing)).toEqual(nothing);
   });
 });

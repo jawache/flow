@@ -29,6 +29,9 @@ export const codex: Harness = {
   events: HOOK_WORDS,
   delivers: DELIVERS,
   claims: claimsPayload,
+  read: (payload) => payload,
+  reply: (_hook, result) => result,
+  saysHeld: true,
   projectRoot,
   machineSettingsPath,
   // A Codex agent changes files through the shell: no tool call names one.
