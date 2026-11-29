@@ -134,8 +134,6 @@ interface Session {
   readonly turn: () => readonly TurnAction[];
   /** The agent the session itself was started as, when the harness knows one: asked once per hook run. Null when it runs as none. */
   readonly sessionAgent: () => string | null;
-  /** The type a category sees for the session itself (`Harness.typesSession`), asked once per hook run. Null for a subagent, which has its own. */
-  readonly sessionType: () => string | null;
 }
 
 /** Ask once, remember the answer. A hook is one short-lived process, so this lives and dies with it. */
@@ -159,6 +157,7 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
   const transcript = once((): string | null => (path === null ? null : readText(root, path)));
   const id = typeof payload.session_id === "string" && payload.session_id !== "" ? payload.session_id : "unknown";
   const who = agentOf(payload);
+  // The PARENT's transcript, `transcript_path` as sent: the session's own agent is its record.
   const sessionAgent = once((): string | null =>
     harness.startedAs(() => {
       const sent = typeof payload.transcript_path === "string" ? payload.transcript_path : "";
@@ -183,9 +182,7 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
       const actions = text === null ? [] : transcripts.turn(text, root);
       return withShellChanges(actions, shellChangesOf(readRows(root, id), who.agent));
     }),
-    // The PARENT's transcript, `transcript_path` as sent: the session's own agent is its record.
     sessionAgent,
-    sessionType: () => (harness.typesSession ? sessionAgent() : null),
   };
 }
 
@@ -210,7 +207,7 @@ function identityOf(session: Session, payload: HookPayload, categories: readonly
   const stored = loadState(session.root, session.id, session.who.agent).categories;
   if (stored) return { wearing: stored, faults: [], fresh: false };
   const transcript = session.transcript();
-  const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript), sessionType: session.sessionType() });
+  const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript), sessionType: session.harness.typesSession ? session.sessionAgent() : null });
   return stickyIdentity(session.root, session.id, session.who.agent, facts, categories, !briefPending);
 }
 

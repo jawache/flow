@@ -318,7 +318,7 @@ export interface Harness {
   readonly startedAs: (parentTranscript: () => string | null) => string | null;
   /**
    * Does a category see the agent the session was started as? Only `agy` says yes today: Claude Code names one and flow does not use it for categories.
-   * It is asked, once, only for a session that wears a category.
+   * The session's type is asked only for a session that wears a category.
    */
   readonly typesSession: boolean;
   /** The repo a hook stands in, from the folder the harness ran it in. */
