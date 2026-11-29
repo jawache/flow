@@ -1,4 +1,4 @@
-// flow/packs/flow.ts — flow's own protection, three entries: a note on what steers a session, a refusal of `flow uninstall` by an agent, and a refusal of a commit that deletes flow.config.ts, .claude/settings.json or .codex/hooks.json.
+// flow/packs/flow.ts — flow's own protection, three entries: a note on what steers a session, a refusal of `flow uninstall` by an agent, and a refusal of a commit that deletes flow.config.ts, .claude/settings.json, .codex/hooks.json or .agents/hooks.json.
 
 import {
   breadcrumb,
@@ -20,7 +20,7 @@ import {
  * The gate git runs, `.githooks/commit-msg`, is not here: git runs no hook that is not there, so
  * its deletion cannot refuse its own commit. `flow status` names it red.
  */
-const GUARD_FILES = ["flow.config.ts", ".claude/settings.json", ".codex/hooks.json"];
+const GUARD_FILES = ["flow.config.ts", ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json"];
 
 /** The programs that start flow without being flow: the package runners, and node on the bundle or the bin link. */
 const RUNNERS = new Set(["npx", "pnpx", "bunx", "yarn", "pnpm", "bun", "npm", "node"]);
@@ -124,6 +124,7 @@ export const flow = definePack("flow", {
         { staged: [], deleted: ["flow.config.ts"] },
         { staged: [], deleted: [".claude/settings.json"] },
         { staged: [], deleted: [".codex/hooks.json"] },
+        { staged: [], deleted: [".agents/hooks.json"] },
       ],
     }),
 

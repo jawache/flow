@@ -64,7 +64,7 @@ interface Shipped {
 const bind = (entry: Shipped): string => `pack(${entry.pack})`;
 
 /** The one shipped pack, bound bare. */
-const FLOW: Shipped = { pack: "flow", cases: 40, guardrails: 2 };
+const FLOW: Shipped = { pack: "flow", cases: 41, guardrails: 2 };
 /** The stranger's own pack — the second binding, and the only turn-end rule in the config. */
 const HOUSE: Shipped = { pack: "house", cases: 2, guardrails: 1, from: "../rules/house.ts" };
 
