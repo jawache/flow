@@ -216,7 +216,7 @@ Every [guardrail](../reference/glossary.md#guardrail) carries the inputs it must
 
 ```
 npx flow test
-# flow test — 6 cases over 3 guardrails, all green · 40 cases of installed packs, not run
+# flow test — 6 cases over 3 guardrails, all green · 41 cases of installed packs, not run
 ```
 
 ## 9 · Commit the guard
