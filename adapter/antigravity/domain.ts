@@ -13,7 +13,8 @@
 // So the shared reading and writing of a hooks file (`hooksFileOf`, ../domain.ts) is told where the events are,
 // in the hook named for flow, and which of them hold a command alone.
 
-import { ALLOW, briefBlock, hookLine, hooksFileOf, refused, text, type Answer, type HookEvent, type HooksFileHook } from "../domain.ts";
+import type { TurnAction } from "../../language/domain.ts";
+import { ALLOW, briefBlock, hookLine, hooksFileOf, refused, relativise, text, type Answer, type HookEvent, type HooksFileHook } from "../domain.ts";
 import type { HookPayload, HookResult, Registering } from "../harness.ts";
 
 /**
@@ -105,6 +106,9 @@ export const hooksFile: Pick<Registering, "registrations" | "hooks" | "registere
 /** Antigravity CLI's shell tool. The shared run knows a shell command by the name `Bash`. */
 const SHELL_TOOL = "run_command";
 
+/** The tools that change a file, each naming it in `Path`. */
+const EDIT_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_file"]);
+
 /**
  * A payload as the shared hook run reads it: the conversation, the transcript and the tool call, named as the
  * run names them. Everything Antigravity CLI sent stays beside them.
@@ -118,8 +122,15 @@ export function readPayload(payload: HookPayload): HookPayload {
     ...payload,
     session_id: text(payload["conversationId"]),
     transcript_path: text(payload["transcriptPath"]),
-    ...(name === "" ? {} : { tool_name: name === SHELL_TOOL ? "Bash" : name, tool_input: name === SHELL_TOOL ? { ...args, command: text(args["CommandLine"]) } : args }),
+    ...(name === "" ? {} : { tool_name: name === SHELL_TOOL ? "Bash" : name, tool_input: name === SHELL_TOOL ? { ...args, command: text(args["CommandLine"]) } : EDIT_TOOLS.has(name) ? { ...args, file_path: text(args["Path"]) } : args }),
   };
+}
+
+/** The file an edit tool's call names, in a payload as the shared run reads it; null for any other call, or none named. */
+export function editedFile(payload: HookPayload): string | null {
+  if (!EDIT_TOOLS.has(text(payload.tool_name))) return null;
+  const named = text((payload.tool_input ?? {})["file_path"]);
+  return named === "" ? null : named;
 }
 
 /**
@@ -141,4 +152,63 @@ export function replyOf(hook: HookEvent, answer: Answer): HookResult {
     return prose === "" ? ALLOW : said({ decision: "continue", reason: prose });
   }
   return prose === "" ? ALLOW : said(inject);
+}
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+// THE TRANSCRIPT — `transcript_full.jsonl`, one step to a line, read as text a shell already read
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+//
+// A step has a `type`: `USER_INPUT` for what a person typed, `PLANNER_RESPONSE` for one model request, with its
+// `input_tokens`, `cache_read_tokens` and `tool_calls`, and `CHECKPOINT` where the conversation was compacted.
+// A line that is not a step is skipped.
+
+interface Step {
+  readonly type: string;
+  readonly record: Record<string, unknown>;
+}
+
+function steps(jsonl: string): Step[] {
+  const out: Step[] = [];
+  for (const raw of jsonl.split("\n")) {
+    if (raw.trim() === "") continue;
+    let record: unknown;
+    try {
+      record = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (record && typeof record === "object" && !Array.isArray(record)) out.push({ type: text((record as Record<string, unknown>)["type"]), record: record as Record<string, unknown> });
+  }
+  return out;
+}
+
+/** How many tokens the context held at the last model request: its `input_tokens` and the `cache_read_tokens` beside them. 0 when no request is there. */
+export function tokensFromTranscript(jsonl: string): number {
+  const last = steps(jsonl).filter((step) => step.type === "PLANNER_RESPONSE" && typeof step.record["input_tokens"] === "number").at(-1);
+  if (last === undefined) return 0;
+  const cached = last.record["cache_read_tokens"];
+  return (last.record["input_tokens"] as number) + (typeof cached === "number" ? cached : 0);
+}
+
+/** How many times the conversation was compacted: its `CHECKPOINT` steps. */
+export function compactionsIn(jsonl: string): number {
+  return steps(jsonl).filter((step) => step.type === "CHECKPOINT").length;
+}
+
+/** What the agent did since the last thing a person typed: each file it wrote and each command it ran, in order. */
+export function turnActions(jsonl: string, root = ""): TurnAction[] {
+  const all = steps(jsonl);
+  const from = Math.max(0, all.map((step) => step.type).lastIndexOf("USER_INPUT"));
+  const out: TurnAction[] = [];
+  for (const step of all.slice(from)) {
+    const calls = step.record["tool_calls"];
+    if (!Array.isArray(calls)) continue;
+    for (const call of calls as { name?: unknown; args?: Record<string, unknown> }[]) {
+      const name = text(call.name);
+      const args = call.args ?? {};
+      if (EDIT_TOOLS.has(name) && text(args["Path"]) !== "") out.push({ did: "edit", path: relativise(text(args["Path"]), root) });
+      else if (name === SHELL_TOOL && text(args["CommandLine"]) !== "") out.push({ did: "run", command: text(args["CommandLine"]) });
+    }
+  }
+  return out;
 }

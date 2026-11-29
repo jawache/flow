@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { projectRoot } from "../shell.ts";
 import type { Harness, Store } from "../harness.ts";
-import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, hooksFile, readPayload, replyOf } from "./domain.ts";
+import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, compactionsIn, editedFile, hooksFile, readPayload, replyOf, tokensFromTranscript, turnActions } from "./domain.ts";
 
 /** The machine-wide hooks file. flow wrote nothing for Antigravity CLI there, so a run of `flow uninstall --machine` finds nothing of flow's in it. */
 function machineSettingsPath(): string {
@@ -30,21 +30,24 @@ export const antigravity: Harness = {
   trustNote: null,
   noHookNote: null,
   events: HOOK_WORDS,
-  // What the hooks deliver is widened as each one is made to answer: the commit, which git delivers, and what flow answers at a command, a session start and a hand-back.
-  delivers: { guard: ["command", "commit", "turn-end"], brief: ["session", "turn-end"] },
+  // The commit, which git delivers, and what flow answers at a command, a session start, before a model request and a hand-back.
+  delivers: { guard: ["command", "commit", "turn-end"], brief: ["session", "file-change", "command", "turn-end"] },
   claims: claimsPayload,
   read: readPayload,
   reply: replyOf,
   // `agy` sends `continuationActive`, which was false at the `Stop` that follows a held turn.
   saysHeld: false,
+  // A breadcrumb added at `PostToolUse` is not shown to the model, and one added at `PreInvocation` is: before its next request.
+  showsAt: "pre-invocation",
   projectRoot,
   machineSettingsPath,
-  editedFile: () => null,
+  editedFile,
   registering: { repoFile: REPO_HOOKS, hostSurface: HOST_SURFACE, ...hooksFile },
   transcripts: {
     own: (payload) => (typeof payload["transcriptPath"] === "string" && payload["transcriptPath"] !== "" ? payload["transcriptPath"] : null),
-    tokens: () => 0,
-    turn: () => [],
+    tokens: tokensFromTranscript,
+    compactions: compactionsIn,
+    turn: turnActions,
     brief: () => "",
     sessionAgent: () => null,
     readStore: () => noStore,

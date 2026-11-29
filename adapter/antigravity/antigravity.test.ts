@@ -1,7 +1,8 @@
 // flow/adapter/antigravity/antigravity.test.ts — what `flow init` is told of Antigravity CLI.
 
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readRows } from "../../engine/state.ts";
@@ -83,6 +84,79 @@ export default defineConfig([pack(demo)]);
       expect(JSON.parse(first.stdout)).toMatchObject({ decision: "continue", reason: expect.stringContaining("Say goodbye.") });
       const second = await runHook(antigravity, "stop", sent(repo, "Stop"), repo);
       expect(second.stdout).toBe("");
+    });
+  });
+});
+
+describe("breadcrumbs after a tool call, under `agy`", () => {
+  const config = `import { breadcrumb, command, defineConfig, definePack, fileChange, pack, session } from ${JSON.stringify(new URL("../../index.ts", import.meta.url).pathname)};
+const demo = definePack("demo", {
+  hello: breadcrumb().at(session).text("Hello."),
+  area: breadcrumb().at(fileChange).on("src/**").text("src is the product."),
+  history: breadcrumb().at(command).on("git log*").text("The journal owns the past."),
+});
+export default defineConfig([pack(demo)]);
+`;
+  const fixtures = (name: string): string => new URL(`../../__fixtures__/${name}`, import.meta.url).pathname;
+  const withRepo = async (body: (repo: string, transcript: string) => Promise<void>): Promise<void> => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "flow-agy-")));
+    try {
+      writeFileSync(join(repo, "flow.config.ts"), config);
+      for (const args of [["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]]) execFileSync("git", args, { cwd: repo });
+      mkdirSync(join(repo, "src"));
+      await body(repo, join(repo, "transcript_full.jsonl"));
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  };
+  const sent = (repo: string, transcript: string, event: string, more: Record<string, unknown> = {}): HookPayload => ({ conversationId: "c1", hookEventName: event, cwd: repo, transcriptPath: transcript, ...more });
+  const said = (stdout: string): string => (stdout === "" ? "" : JSON.parse(stdout).injectSteps?.[0]?.systemMessage?.systemMessage ?? "");
+  const shell = (line: string): Record<string, unknown> => ({ toolCall: { name: "run_command", args: { CommandLine: line } } });
+  const write = (path: string): Record<string, unknown> => ({ toolCall: { name: "write_file", args: { Path: path, Content: "x" } } });
+
+  it("shows a file-change breadcrumb before the next model request, once, and not with the tool's own hook", async () => {
+    await withRepo(async (repo, transcript) => {
+      copyFileSync(fixtures("agy-transcript.jsonl"), transcript);
+      await runHook(antigravity, "session-start", sent(repo, transcript, "SessionStart"), repo);
+      const file = join(repo, "src/a.ts");
+      writeFileSync(file, "x");
+      const after = await runHook(antigravity, "post-tool-use", sent(repo, transcript, "PostToolUse", write(file)), repo);
+      expect(after.stdout, "a note at PostToolUse is not shown to the model").toBe("");
+      expect(said((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout)).toContain("src is the product.");
+      expect((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout, "shown once").toBe("");
+      expect(readRows(repo, "c1").filter((row) => row.kind === "breadcrumb" && row["moment"] === "file-change")).toHaveLength(1);
+    });
+  });
+
+  it("shows a command breadcrumb before the next model request, not with the command's own hook", async () => {
+    await withRepo(async (repo, transcript) => {
+      copyFileSync(fixtures("agy-transcript.jsonl"), transcript);
+      const before = await runHook(antigravity, "pre-tool-use", sent(repo, transcript, "PreToolUse", shell("git log --oneline")), repo);
+      expect(JSON.parse(before.stdout)).toEqual({ decision: "allow" });
+      expect(said((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout)).toContain("The journal owns the past.");
+    });
+  });
+
+  it("shows the session breadcrumb again at the model request after a compaction, once for the transcript's checkpoint, and logs it", async () => {
+    await withRepo(async (repo, transcript) => {
+      copyFileSync(fixtures("agy-transcript.jsonl"), transcript);
+      await runHook(antigravity, "session-start", sent(repo, transcript, "SessionStart"), repo);
+      expect((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout, "nothing was compacted").toBe("");
+      copyFileSync(fixtures("agy-compaction.jsonl"), transcript);
+      expect(said((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout)).toContain("Hello.");
+      expect((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout, "the same checkpoint is not a second compaction").toBe("");
+      const rows = readRows(repo, "c1");
+      expect(rows.filter((row) => row.kind === "compaction")).toHaveLength(1);
+      expect(rows.filter((row) => row.kind === "breadcrumb" && row["moment"] === "session")).toHaveLength(2);
+    });
+  });
+
+  it("reads the turn from the transcript, so a turn-end rule sees what the agent ran and wrote", async () => {
+    await withRepo(async (repo, transcript) => {
+      copyFileSync(fixtures("agy-transcript.jsonl"), transcript);
+      writeFileSync(join(repo, "flow.config.ts"), config.replace("history:", `quiet: guardrail().at(turnEnd).check((ctx) => ((ctx.turn ?? []).some((a) => a.did === "run" && a.command === "echo crashed") ? ctx.fail("ran it") : ctx.ok())).message("It ran.").test({ pass: [{ actions: [] }], block: [{ actions: [{ did: "run", command: "echo crashed" }] }] }),\n  history:`).replace("command, defineConfig", "command, defineConfig, guardrail, turnEnd"));
+      const held = await runHook(antigravity, "stop", sent(repo, transcript, "Stop"), repo);
+      expect(JSON.parse(held.stdout)).toMatchObject({ decision: "continue", reason: expect.stringContaining("It ran.") });
     });
   });
 });

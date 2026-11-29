@@ -9,7 +9,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import type { HookPayload } from "../harness.ts";
 import { refused, type Answer } from "../domain.ts";
-import { HOST_SURFACE, REPO_HOOKS, claimsPayload, hookCommand, hooksFile, readPayload, replyOf } from "./domain.ts";
+import { HOST_SURFACE, REPO_HOOKS, claimsPayload, compactionsIn, editedFile, hookCommand, hooksFile, readPayload, replyOf, tokensFromTranscript, turnActions } from "./domain.ts";
 
 /** Payloads `agy` 1.5.19 gave a hook in the probe of flow-38: a `SessionStart`, a `PreToolUse` of `run_command` and of `read_file`, and the two `Stop`s around a held turn. */
 const [started, ranCommand, readFile, firstStop, secondStop] = readFileSync(new URL("../../__fixtures__/agy-payloads.jsonl", import.meta.url), "utf8")
@@ -197,5 +197,48 @@ describe("what the run answered, in Antigravity CLI's words", () => {
 
   it("says nothing where there is nothing to say", () => {
     for (const hook of ["stop", "session-start", "post-tool-use", "pre-invocation"] as const) expect(replyOf(hook, nothing), hook).toEqual({ stdout: "", stderr: "", exitCode: 0 });
+  });
+});
+
+/** Two transcripts `agy` 1.5.19 wrote in the probes: a conversation that ran two commands and wrote a file, and one that was compacted. */
+const ran = readFileSync(new URL("../../__fixtures__/agy-transcript.jsonl", import.meta.url), "utf8");
+const compacted = readFileSync(new URL("../../__fixtures__/agy-compaction.jsonl", import.meta.url), "utf8");
+
+describe("the file a call changed", () => {
+  it("is the `Path` of a write or an edit, which the run reads as `file_path`, and nothing for any other tool", () => {
+    const wrote = readPayload({ conversationId: "c1", toolCall: { name: "write_file", args: { Path: "/repo/touched.txt", Content: "x" } } });
+    expect(wrote.tool_name).toBe("write_file");
+    expect(editedFile(wrote)).toBe("/repo/touched.txt");
+    expect(editedFile(readPayload({ conversationId: "c1", toolCall: { name: "edit_file", args: { Path: "/repo/a.ts" } } }))).toBe("/repo/a.ts");
+    expect(editedFile(readPayload(readFile as HookPayload))).toBeNull();
+    expect(editedFile(readPayload(ranCommand as HookPayload))).toBeNull();
+  });
+});
+
+describe("the transcript", () => {
+  it("holds the context of its last model request: its input tokens and the cached ones beside them", () => {
+    expect(tokensFromTranscript(ran)).toBe(2635 + 9094);
+    expect(tokensFromTranscript(compacted)).toBe(2399 + 10483);
+    expect(tokensFromTranscript("")).toBe(0);
+  });
+
+  it("counts a compaction for each `CHECKPOINT` step, and none where there is none", () => {
+    expect(compactionsIn(compacted)).toBe(1);
+    expect(compactionsIn(ran)).toBe(0);
+    expect(compactionsIn(`${compacted}${compacted}`)).toBe(2);
+  });
+
+  it("lists what the agent did since the last thing a person typed: each command it ran and each file it wrote, in order, and what it read is no action", () => {
+    expect(turnActions(ran, "/private/tmp/claude-501/-Users-asim-dev-jawache-flow-worktrees-flow-38-flow-guards-a-repo-under-antigravity-cli-through/93424276-14a8-4fb1-b8d1-1167b165eb8b/scratchpad/repo")).toEqual([
+      { did: "run", command: "echo forbidden" },
+      { did: "run", command: "echo crashed" },
+      { did: "edit", path: "touched.txt" },
+    ]);
+    expect(turnActions("", "/repo")).toEqual([]);
+  });
+
+  it("starts the turn at the last prompt, so what ran before it is not this turn's", () => {
+    const earlier = `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"old"}}]}\n{"type":"USER_INPUT"}\n{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"new"}}]}\nnot json\n`;
+    expect(turnActions(earlier)).toEqual([{ did: "run", command: "new" }]);
   });
 });

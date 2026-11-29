@@ -3153,6 +3153,8 @@ export interface EventWorld {
   readonly heldForBrief?: boolean | undefined;
   /** Flow held this agent's last turn open and it has not handed back since: a harness whose payload does not say so (`Harness.saysHeld`) is told by this. */
   readonly turnHeld?: boolean | undefined;
+  /** The harness announces a compaction by no hook, and this agent's transcript holds one flow has not yet seen. */
+  readonly compacted?: boolean | undefined;
   /** The home directory, for a Bash read through `~`. Absent, such a path is simply not named. */
   readonly home?: string | undefined;
 }
@@ -3491,8 +3493,9 @@ export function toEvent(hook: HookEvent, payload: HookPayload, world: EventWorld
       return [];
 
     case "pre-invocation":
-      // Antigravity CLI's, and answered by the task that makes it deliver the breadcrumbs that follow a changed file and a command.
-      return [];
+      // Antigravity CLI's, and the hook at which it reads what the calls before it decided (`queue`). A compaction made the agent forget
+      // what it was told, so the `session` breadcrumbs are shown again.
+      return world.compacted === true ? [{ rail: "brief", moment: "session" }] : [];
   }
 }
 
@@ -3567,6 +3570,32 @@ export function awaitsBrief(hook: HookEvent, transcript: string | null): boolean
  */
 export function holdsForBrief(entries: readonly LoadedEntry[]): boolean {
   return entries.some((entry) => entry.spec.kind === "breadcrumb" && fires(entry.spec, "session") && (entry.spec.for ?? []).length > 0);
+}
+
+/**
+ * How many compactions this hook announces: a session start that says it follows one, or a harness's model request,
+ * where the transcript holds more than flow has seen.
+ */
+export function compactionsAt(hook: HookEvent, payload: HookPayload, seen: number, total: number): number {
+  if (hook === "session-start") return payload.source === "compact" ? 1 : 0;
+  return hook === "pre-invocation" ? Math.max(0, total - seen) : 0;
+}
+
+/**
+ * Where the breadcrumbs of one hook go, for a harness that reads them at a later hook (`Harness.showsAt`):
+ * a tool call's hook adds what it decided to the ones waiting, and `showsAt` hands over everything waiting.
+ * Any other hook, or a harness with none, shows what it decided and leaves the waiting ones as they are.
+ */
+export function queue(args: { readonly hook: HookEvent; readonly showsAt: HookEvent | null; readonly waiting: readonly Shown[]; readonly decided: readonly Shown[] }): { readonly waiting: readonly Shown[]; readonly shown: readonly Shown[] } {
+  const { hook, showsAt, waiting, decided } = args;
+  if (showsAt === null) return { waiting, shown: decided };
+  if (hook === showsAt) return { waiting: [], shown: [...waiting, ...decided] };
+  return isToolCall(hook) ? { waiting: [...waiting, ...decided], shown: [] } : { waiting, shown: decided };
+}
+
+/** Is this a tool call's own hook: before it runs, or after it? */
+export function isToolCall(hook: HookEvent): boolean {
+  return hook === "pre-tool-use" || hook === "post-tool-use";
 }
 
 /**

@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { DELETED, type Bound, type Row, type Tree } from "../engine/domain.ts";
-import { JEV_KEY, backedByTranscript, jevRequest, readJevReply, keyInDotenv, promptsLine, withPrompts, reportPage, type Facts, type Prompt, type PromptKind, isTestRun, testRunRules, testRunsIn, endsWithRunnerFailure, refusalsIn, refused, requestsEntry, snipAtWord, changeEvents, noticesThatCouldShow, changeRow, changedBy, commitRange, folderChanges, foldersToLook, namedChange, shellChangesOf, statusPaths, withShellChanges } from "./domain.ts";
+import { JEV_KEY, backedByTranscript, compactionsAt, queue, toEvent, type Shown, jevRequest, readJevReply, keyInDotenv, promptsLine, withPrompts, reportPage, type Facts, type Prompt, type PromptKind, isTestRun, testRunRules, testRunsIn, endsWithRunnerFailure, refusalsIn, refused, requestsEntry, snipAtWord, changeEvents, noticesThatCouldShow, changeRow, changedBy, commitRange, folderChanges, foldersToLook, namedChange, shellChangesOf, statusPaths, withShellChanges } from "./domain.ts";
 import { breadcrumb, defineConfig, definePack, fileChange, loadConfig, pack, session } from "../index.ts";
 import type { Ctx, TurnAction } from "../language/domain.ts";
 import { ranSinceEdit } from "../checks/domain.ts";
@@ -2137,6 +2137,37 @@ describe("the eight events, and the moments honestly delivered", () => {
     expect(delivers("breadcrumb", "file-change", DELIVERS)).toBe(true);
     expect(delivers("guardrail", "session", DELIVERS), "a guardrail has no session rail at all").toBe(false);
     expect(DELIVERS.guard, "flow stops no write and no delete").toEqual(["command", "commit", "turn-end"]);
+  });
+});
+
+describe("when a harness reads a breadcrumb that follows a tool call, and when it was compacted", () => {
+  const note = (body: string): Shown => ({ entry: "demo.note", cause: "first", moment: "file-change", body });
+  const [first, second] = [note("one"), note("two")];
+
+  it("keeps what a tool call's hook decided until the hook the harness reads at, then hands over everything waiting, once", () => {
+    expect(queue({ hook: "post-tool-use", showsAt: "pre-invocation", waiting: [first], decided: [second] })).toEqual({ waiting: [first, second], shown: [] });
+    expect(queue({ hook: "pre-tool-use", showsAt: "pre-invocation", waiting: [], decided: [first] })).toEqual({ waiting: [first], shown: [] });
+    expect(queue({ hook: "pre-invocation", showsAt: "pre-invocation", waiting: [first, second], decided: [] })).toEqual({ waiting: [], shown: [first, second] });
+  });
+
+  it("shows at once what any other hook decided, and what a harness with no such hook decided at a tool call", () => {
+    expect(queue({ hook: "session-start", showsAt: "pre-invocation", waiting: [first], decided: [second] })).toEqual({ waiting: [first], shown: [second] });
+    expect(queue({ hook: "post-tool-use", showsAt: null, waiting: [], decided: [first] })).toEqual({ waiting: [], shown: [first] });
+  });
+
+  it("counts a compaction from a session start that says it follows one, or from the transcript's checkpoints that flow has not yet seen", () => {
+    expect(compactionsAt("session-start", { source: "compact" }, 0, 0)).toBe(1);
+    expect(compactionsAt("session-start", { source: "startup" }, 0, 3)).toBe(0);
+    expect(compactionsAt("pre-invocation", {}, 1, 3)).toBe(2);
+    expect(compactionsAt("pre-invocation", {}, 3, 3)).toBe(0);
+    expect(compactionsAt("pre-invocation", {}, 3, 1)).toBe(0);
+    expect(compactionsAt("post-tool-use", {}, 0, 3)).toBe(0);
+  });
+
+  it("makes the `session` breadcrumb's event at a model request after a compaction, and no event otherwise", () => {
+    const world = { root: "/repo", read: () => null, home: "/home" };
+    expect(toEvent("pre-invocation", {}, { ...world, compacted: true })).toEqual([{ rail: "brief", moment: "session" }]);
+    expect(toEvent("pre-invocation", {}, world)).toEqual([]);
   });
 });
 

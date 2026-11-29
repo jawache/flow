@@ -32,6 +32,7 @@ export const codex: Harness = {
   read: (payload) => payload,
   reply: toResult,
   saysHeld: true,
+  showsAt: null,
   projectRoot,
   machineSettingsPath,
   // A Codex agent changes files through the shell: no tool call names one.
@@ -40,6 +41,7 @@ export const codex: Harness = {
   transcripts: {
     own: ownTranscriptPath,
     tokens: tokensFromTranscript,
+    compactions: () => 0,
     turn: turnActions,
     brief: briefHead,
     // Codex has no `--agent`: the main session has no type.

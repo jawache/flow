@@ -246,6 +246,8 @@ export interface Transcripts {
   readonly own: (payload: HookPayload) => string | null;
   /** How many tokens the conversation holds in its context now, for `driftTokens`. 0 when it cannot say. */
   readonly tokens: (jsonl: string) => number;
+  /** How many compactions the conversation holds, for a harness that announces none by a hook: each is read from the transcript, and 0 when it cannot say. */
+  readonly compactions: (jsonl: string) => number;
   /** What the agent did this turn, for the turn-end rules. */
   readonly turn: (jsonl: string, root: string) => TurnAction[];
   /** The brief a session was started with, whole: what a category recognises a generic spawn by. */
@@ -305,6 +307,11 @@ export interface Harness {
    * flow remembers that it held one, and lets the next hand-back through.
    */
   readonly saysHeld: boolean;
+  /**
+   * The hook at which this harness's agent reads a breadcrumb that follows a tool call, or null when it reads it with the call's own
+   * hook (Claude Code and Codex). A harness that names one has the breadcrumbs of its tool-call hooks kept until that hook runs.
+   */
+  readonly showsAt: HookEvent | null;
   /** The repo a hook stands in, from the folder the harness ran it in. */
   readonly projectRoot: (cwd: string) => string;
   /** How `flow init` finds the harness in a repo: what it leaves there, as the prompt names it (a folder ends in `/`), and its program on the `PATH`. */

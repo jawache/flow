@@ -51,6 +51,7 @@ export const claudeCode: Harness = {
   read: (payload) => payload,
   reply: toResult,
   saysHeld: true,
+  showsAt: null,
   projectRoot,
   machineSettingsPath,
   editedFile,
@@ -58,6 +59,7 @@ export const claudeCode: Harness = {
   transcripts: {
     own: ownTranscriptPath,
     tokens: tokensFromTranscript,
+    compactions: () => 0,
     turn: turnActions,
     brief: briefHead,
     sessionAgent: agentSettingOf,

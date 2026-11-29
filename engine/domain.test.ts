@@ -1210,6 +1210,13 @@ describe("a session × agent's own state", () => {
     expect(readState('{"marks":{},"turnHeld":true}')).toEqual({ marks: {}, turnHeld: true });
     expect(readState('{"marks":{},"turnHeld":"yes"}')).toEqual({ marks: {} });
   });
+
+  it("keeps the breadcrumbs waiting for a later hook and the compactions seen, and drops what is not one", () => {
+    const waiting = { entry: "demo.note", cause: "first", moment: "file-change", body: "Read me." };
+    expect(readState(JSON.stringify({ marks: {}, pending: [waiting, { entry: null, cause: "fault", body: "Off." }], compactions: 2 }))).toEqual({ marks: {}, pending: [waiting, { entry: null, cause: "fault", body: "Off." }], compactions: 2 });
+    expect(readState(JSON.stringify({ marks: {}, pending: [{ cause: "first" }, { cause: "nope", body: "x" }, 7], compactions: "2" }))).toEqual({ marks: {} });
+    expect(readState('{"marks":{},"compactions":0}')).toEqual({ marks: {} });
+  });
 });
 
 describe("the commit gate's session marker", () => {
