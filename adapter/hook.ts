@@ -183,14 +183,7 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
       const text = sent === "" ? null : readText(root, sent);
       return text === null ? null : transcripts.sessionAgent(text);
     }),
-    sessionType: once((): string | null => {
-      if (who.agent !== "main") return null;
-      const kept = loadState(root, id, who.agent).sessionType;
-      if (kept !== undefined) return kept;
-      const found = harness.sessionType(payload);
-      if (found !== null) updateState(root, id, who.agent, (state) => ({ ...state, sessionType: found }));
-      return found;
-    }),
+    sessionType: once((): string | null => harness.sessionType()),
   };
 }
 
@@ -211,6 +204,9 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
  */
 function identityOf(session: Session, payload: HookPayload, categories: readonly Category[], briefPending: boolean): Identity {
   if (categories.length === 0) return { wearing: [], faults: [], fresh: false };
+  // The verdict is kept once reached, so the transcript and the harness's type are asked only for the first call.
+  const stored = loadState(session.root, session.id, session.who.agent).categories;
+  if (stored) return { wearing: stored, faults: [], fresh: false };
   const transcript = session.transcript();
   const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript), sessionType: session.sessionType() });
   return stickyIdentity(session.root, session.id, session.who.agent, facts, categories, !briefPending);

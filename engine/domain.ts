@@ -806,8 +806,6 @@ export interface SessionState {
   readonly pending?: readonly Deferred[] | undefined;
   /** How many compactions of this agent's transcript flow has already seen, for a harness that announces none by a hook. Absent means none. */
   readonly compactions?: number | undefined;
-  /** The type this session was started as, for a harness that has the session itself started as one (`Harness.sessionType`): read once, kept. Absent means none was found. */
-  readonly sessionType?: string | undefined;
 }
 
 /** A breadcrumb that was decided and is waiting to be shown: what `Shown` holds (adapter/domain.ts), kept in the state file. */
@@ -835,7 +833,7 @@ export function readState(text: string | null | undefined): SessionState {
     return { marks: {} };
   }
   if (typeof raw !== "object" || raw === null) return { marks: {} };
-  const held = raw as { categories?: unknown; marks?: unknown; trees?: unknown; heldForBrief?: unknown; turnHeld?: unknown; pending?: unknown; compactions?: unknown; sessionType?: unknown };
+  const held = raw as { categories?: unknown; marks?: unknown; trees?: unknown; heldForBrief?: unknown; turnHeld?: unknown; pending?: unknown; compactions?: unknown };
   const strings = (value: unknown): string[] | undefined =>
     Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
   const categories = strings(held.categories);
@@ -864,7 +862,6 @@ export function readState(text: string | null | undefined): SessionState {
     ...(held.turnHeld === true ? { turnHeld: true } : {}),
     ...(pending.length === 0 ? {} : { pending }),
     ...(typeof held.compactions === "number" && Number.isInteger(held.compactions) && held.compactions > 0 ? { compactions: held.compactions } : {}),
-    ...(typeof held.sessionType === "string" && held.sessionType !== "" ? { sessionType: held.sessionType } : {}),
   };
 }
 

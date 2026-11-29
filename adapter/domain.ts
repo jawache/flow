@@ -85,6 +85,24 @@ export function configImports(configText: string): readonly string[] {
 // alone would answer "delivered" for the other, which is the single lie these two lists prevent.
 
 /**
+ * JSON that should be an object, or null — THE reader, and there is one because there is one rule.
+ *
+ * Claude Code's transcript line and sidecar and Antigravity CLI's step and subagent record answer to it. Both are read off disk, both can be
+ * hand-edited, half-written or simply not what was expected, and "an array parses fine and is not a
+ * record" is the sort of thing two copies of this would eventually disagree about.
+ */
+export function parseObject(raw: string | null): Record<string, unknown> | null {
+  if (raw === null || raw.trim() === "") return null;
+  let held: unknown;
+  try {
+    held = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  return typeof held === "object" && held !== null && !Array.isArray(held) ? (held as Record<string, unknown>) : null;
+}
+
+/**
  * Whatever the host put there, as a string — a payload field is JSON and may be anything.
  *
  * A scalar is stringified and everything else is EMPTY, never `[object Object]`: an object where a

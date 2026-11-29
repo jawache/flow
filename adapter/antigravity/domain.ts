@@ -15,7 +15,7 @@
 
 import { posix } from "node:path";
 import type { TurnAction } from "../../language/domain.ts";
-import { ALLOW, briefBlock, hookLine, hooksFileOf, refused, relativise, text, type Answer, type HookEvent, type HooksFileHook } from "../domain.ts";
+import { ALLOW, briefBlock, hookLine, hooksFileOf, parseObject, refused, relativise, text, type Answer, type HookEvent, type HooksFileHook } from "../domain.ts";
 import type { HookPayload, HookResult, Registering } from "../harness.ts";
 
 /**
@@ -141,17 +141,25 @@ export function subagentRecordPath(brain: string, parent: string, conversation: 
  * only the folder it is in does. Null when there is no record, or it is not JSON or an object.
  */
 export function subagentOf(raw: string | null, parent: string): Subagent | null {
-  if (raw === null) return null;
-  let record: unknown;
-  try {
-    record = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!record || typeof record !== "object" || Array.isArray(record)) return null;
-  const descriptor = (record as Record<string, unknown>)["subagentDescriptor"];
+  const record = parseObject(raw);
+  if (record === null) return null;
+  const descriptor = record["subagentDescriptor"];
   const type = descriptor && typeof descriptor === "object" && !Array.isArray(descriptor) ? text((descriptor as Record<string, unknown>)["typeName"]) : "";
   return { parent, type: type === "" ? null : type };
+}
+
+/** How many processes up from the hook flow looks for `agy`. */
+const ANCESTOR_DEPTH = 4;
+
+/** Does the walk up the process tree go on: fewer than the depth taken, and a process above that is not init? */
+export function walksOn(pid: number, taken: number): boolean {
+  return taken < ANCESTOR_DEPTH && pid > 1;
+}
+
+/** One line of `ps -o ppid=,args=`: the process's parent, and its command line. Null when the line is not one. */
+export function psLine(line: string): { readonly ppid: number; readonly args: string } | null {
+  const found = /^\s*(\d+)\s+(.*)$/s.exec(line.trim());
+  return found === null ? null : { ppid: Number(found[1]), args: found[2] ?? "" };
 }
 
 /**
@@ -236,13 +244,8 @@ function steps(jsonl: string): Step[] {
   const out: Step[] = [];
   for (const raw of jsonl.split("\n")) {
     if (raw.trim() === "") continue;
-    let record: unknown;
-    try {
-      record = JSON.parse(raw);
-    } catch {
-      continue;
-    }
-    if (record && typeof record === "object" && !Array.isArray(record)) out.push({ type: text((record as Record<string, unknown>)["type"]), record: record as Record<string, unknown> });
+    const record = parseObject(raw);
+    if (record !== null) out.push({ type: text(record["type"]), record });
   }
   return out;
 }

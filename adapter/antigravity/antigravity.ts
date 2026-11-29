@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { projectRoot } from "../shell.ts";
 import type { Harness, HookPayload, Store } from "../harness.ts";
-import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hooksFile, readPayload, replyOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, turnActions, type Subagent } from "./domain.ts";
+import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hooksFile, psLine, readPayload, replyOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, turnActions, walksOn, type Subagent } from "./domain.ts";
 
 /** The machine-wide hooks file. flow wrote nothing for Antigravity CLI there, so a run of `flow uninstall --machine` finds nothing of flow's in it. */
 function machineSettingsPath(): string {
@@ -43,16 +43,16 @@ function subagentOfPayload(payload: HookPayload): Subagent | null {
 function ancestorCommandLines(): string[] {
   const lines: string[] = [];
   let pid = process.ppid;
-  for (let step = 0; step < 4 && pid > 1; step++) {
+  while (walksOn(pid, lines.length)) {
+    let asked: ReturnType<typeof psLine> = null;
     try {
-      const line = execFileSync("ps", ["-ww", "-o", "ppid=,args=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-      const found = /^(\d+)\s+(.*)$/s.exec(line);
-      if (found === null) break;
-      lines.push(found[2] ?? "");
-      pid = Number(found[1]);
+      asked = psLine(execFileSync("ps", ["-ww", "-o", "ppid=,args=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
     } catch {
-      break;
+      /* a process that is gone has no command line */
     }
+    if (asked === null) break;
+    lines.push(asked.args);
+    pid = asked.ppid;
   }
   return lines;
 }

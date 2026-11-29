@@ -57,11 +57,6 @@ export interface HookPayload {
    * Host-written: the session cannot change the message, which is why a category may key on it.
    */
   readonly agent_type?: string;
-  /**
-   * The type the SESSION itself was started as, for a harness whose session has one. Never beside `agent_id`: a
-   * subagent's type is `agent_type`. Antigravity CLI: the name after `--agent`, which flow reads from outside the payload.
-   */
-  readonly session_type?: string;
   readonly hook_event_name?: string;
   readonly transcript_path?: string | null;
   readonly stop_hook_active?: boolean;
@@ -318,10 +313,11 @@ export interface Harness {
    */
   readonly showsAt: HookEvent | null;
   /**
-   * The type the session was started as, read from outside the payload, or null when it has none. Asked once for a session
-   * that wears a category, then kept. Claude Code and Codex name it in no way flow reads: null.
+   * The type the session was started as, read from outside the payload, or null when it has none. Asked once per hook run, and
+   * only for a session that wears a category. Claude Code names one (`agent_type`, for a session started with `claude --agent`) and
+   * flow does not use it for categories today, so it answers null; so does Codex.
    */
-  readonly sessionType: (payload: HookPayload) => string | null;
+  readonly sessionType: () => string | null;
   /** The repo a hook stands in, from the folder the harness ran it in. */
   readonly projectRoot: (cwd: string) => string;
   /** How `flow init` finds the harness in a repo: what it leaves there, as the prompt names it (a folder ends in `/`), and its program on the `PATH`. */

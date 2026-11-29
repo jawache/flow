@@ -3,7 +3,7 @@
 // The hook payload and the answers are every harness's and are in ../domain.ts.
 
 import { parseShellSteps, type TurnAction } from "../../language/domain.ts";
-import { bashReads, hooksFileOf, type HooksFileHook, hookLine, relativise, text, type HookEvent } from "../domain.ts";
+import { bashReads, hooksFileOf, parseObject, type HooksFileHook, hookLine, relativise, text, type HookEvent } from "../domain.ts";
 import type { HookPayload, ModelRequest, ToolAction, Spawn, SpawnMeta, Steer, TranscriptEvent, TranscriptHead, TranscriptRef } from "../harness.ts";
 
 
@@ -52,24 +52,6 @@ function parseLine(raw: string, line = 0): TranscriptLine | null {
   if (record === null) return null;
   const ts = text(record["timestamp"]);
   return { kind: text(record["type"]), record, line, ts: ts === "" ? null : ts };
-}
-
-/**
- * JSON that should be an object, or null — THE reader, and there is one because there is one rule.
- *
- * Two files answer to it: a transcript line and a sidecar. Both are read off disk, both can be
- * hand-edited, half-written or simply not what was expected, and "an array parses fine and is not a
- * record" is the sort of thing two copies of this would eventually disagree about.
- */
-function parseObject(raw: string | null): Record<string, unknown> | null {
-  if (raw === null || raw.trim() === "") return null;
-  let held: unknown;
-  try {
-    held = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  return typeof held === "object" && held !== null && !Array.isArray(held) ? (held as Record<string, unknown>) : null;
 }
 
 /**

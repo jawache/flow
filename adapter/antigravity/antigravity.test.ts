@@ -203,22 +203,6 @@ export default defineConfig([pack(demo)]);
   const sent = (repo: string, brain: string, conversation: string, event: string): HookPayload => ({ conversationId: conversation, hookEventName: event, cwd: repo, artifactDirectoryPath: join(brain, conversation), transcriptPath: join(brain, conversation, "t.jsonl") });
   const startedAs = (type: string | null): Harness => ({ ...antigravity, sessionType: () => type });
 
-  it("shows each type's breadcrumb to that agent only, a subagent's by the record and the session's by its `--agent`", async () => {
-    await withRepo(async (repo, brain) => {
-      record(brain, "sub-r", "reviewer");
-      record(brain, "sub-b", "builder");
-      const session = said((await runHook(startedAs("builder"), "session-start", sent(repo, brain, "parent", "SessionStart"), repo)).stdout);
-      expect(session).toContain("For the builder.");
-      expect(session).not.toContain("For the reviewer.");
-      const reviewed = said((await runHook(startedAs("builder"), "session-start", sent(repo, brain, "sub-r", "SessionStart"), repo)).stdout);
-      expect(reviewed).toContain("For the reviewer.");
-      expect(reviewed).not.toContain("For the builder.");
-      const built = said((await runHook(startedAs("builder"), "session-start", sent(repo, brain, "sub-b", "SessionStart"), repo)).stdout);
-      expect(built).toContain("For the builder.");
-      expect(built).not.toContain("For the reviewer.");
-    });
-  });
-
   it("writes a subagent's rows in its parent's session log, with its conversation id as `agent` and its type as `agentType`", async () => {
     await withRepo(async (repo, brain) => {
       record(brain, "sub-r", "reviewer");

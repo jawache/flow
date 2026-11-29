@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import type { HookPayload } from "../harness.ts";
 import { refused, sessionFactsFrom, type Answer } from "../domain.ts";
 import { spawnedAs } from "../../index.ts";
-import { HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hookCommand, hooksFile, readPayload, replyOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, turnActions } from "./domain.ts";
+import { HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hookCommand, hooksFile, psLine, readPayload, replyOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, turnActions, walksOn } from "./domain.ts";
 
 /** Payloads `agy` 1.5.19 gave a hook in the probe of flow-38: a `SessionStart`, a `PreToolUse` of `run_command` and of `read_file`, and the two `Stop`s around a held turn. */
 const [started, ranCommand, readFile, firstStop, secondStop] = readFileSync(new URL("../../__fixtures__/agy-payloads.jsonl", import.meta.url), "utf8")
@@ -318,5 +318,18 @@ describe("the facts of the agent acting", () => {
   it("gives a subagent its own type, never the type its parent session was started as", () => {
     const facts = sessionFactsFrom({ payload: readPayload({ conversationId: "sub" }, { parent: "p1", type: "reviewer" }), head: "", sessionType: "builder" });
     expect(facts.agentType).toBe("reviewer");
+  });
+});
+
+describe("the walk up from a hook to `agy`", () => {
+  it("reads a `ps` line as the parent and the command line, and nothing else as a line", () => {
+    expect(psLine("  412 agy --agent builder -p it's a prompt\n")).toEqual({ ppid: 412, args: "agy --agent builder -p it's a prompt" });
+    expect(psLine("1 /sbin/launchd")).toEqual({ ppid: 1, args: "/sbin/launchd" });
+    expect(psLine("")).toBeNull();
+    expect(psLine("PID COMMAND")).toBeNull();
+  });
+
+  it("goes on while fewer than four processes are taken and the next is not init", () => {
+    expect([walksOn(500, 0), walksOn(500, 3), walksOn(500, 4), walksOn(1, 0), walksOn(0, 0)]).toEqual([true, true, false, false, false]);
   });
 });
