@@ -67,4 +67,4 @@ flow writes nothing to a transcript.
 
 ---
 
-[Index](../index.md) · the other harness: [flow under Codex](./codex.md) · when each moment runs: [moments](./moments.md) · what `flow init` writes: [the flow command](./cli.md#what-flow-init-writes)
+[Index](../index.md) · the other harnesses: [flow under Codex](./codex.md), [flow under Antigravity CLI](./antigravity.md) · when each moment runs: [moments](./moments.md) · what `flow init` writes: [the flow command](./cli.md#what-flow-init-writes)

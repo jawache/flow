@@ -199,7 +199,7 @@ export const house = definePack("house", (repo: Terrain) => ({
         "· `language/` is the config grammar, which a config file and a pack import: sentences, packs, moments, categories, the Ctx contract and the load.",
         "· `checks/` is the stock checks, as typed functions over ctx.",
         "· `engine/` is matching, categories, effects and the state home.",
-        "· `adapter/` is the seam between flow and the harness that runs the agent. `harness.ts` is the interface. The files beside it are flow's own product, which takes a `Harness` and names none: `shell.ts`, `hook.ts`, `product.ts`, `archive.ts` and `domain.ts`. `adapter/claude/` and `adapter/codex/` each hold everything that knows one harness.",
+        "· `adapter/` is the seam between flow and the harness that runs the agent. `harness.ts` is the interface. The files beside it are flow's own product, which takes a `Harness` and names none: `shell.ts`, `hook.ts`, `product.ts`, `archive.ts` and `domain.ts`. `adapter/claude/`, `adapter/codex/` and `adapter/antigravity/` each hold everything that knows one harness.",
         "· `packs/` is the one pack the package ships, `flow`, behind `@jawache/flow/packs`. It is content written in the grammar, not a pipeline stage.",
         "· `guards/` is this repo's own packs, `work` and `house`, shipped to nobody.",
         "· `tools/` is the code behind a justfile recipe, and none of it ships.",
@@ -229,7 +229,7 @@ export const house = definePack("house", (repo: Terrain) => ({
    */
   shellParse: breadcrumb()
     .at(fileChange)
-    .on("language/domain.ts", "checks/domain.ts", "engine/domain.ts", "adapter/domain.ts", "adapter/claude/domain.ts", "adapter/codex/domain.ts", "packs/**", "guards/**")
+    .on("language/domain.ts", "checks/domain.ts", "engine/domain.ts", "adapter/domain.ts", "adapter/claude/domain.ts", "adapter/codex/domain.ts", "adapter/antigravity/domain.ts", "packs/**", "guards/**")
     .description("Every reading of a shell command goes through the one parse — never a regex or a splitter over the raw line.")
     .text(
       [
@@ -306,7 +306,8 @@ export const house = definePack("house", (repo: Terrain) => ({
           // pipeline has.
           "claude-code": ["adapter/claude/**"],
           codex: ["adapter/codex/**"],
-          product: { path: ["adapter/**"], not: ["adapter/claude/**", "adapter/codex/**"] },
+          antigravity: ["adapter/antigravity/**"],
+          product: { path: ["adapter/**"], not: ["adapter/claude/**", "adapter/codex/**", "adapter/antigravity/**"] },
           // THE PACK THE PACKAGE SHIPS, and it is NOT a pipeline stage — it is content written in
           // the grammar, so it sits outside the one-way run rather than at the end of it. Its fence
           // is the strictest here and it is two rules: a pack may reach the public door and nothing
@@ -349,8 +350,13 @@ export const house = definePack("house", (repo: Terrain) => ({
           // second harness would then be a change to the product, which is what the seam is for.
           { from: "product", to: "claude-code", why: "flow's own product — init, status, uninstall, facts, the git gate — is handed a Harness by flow.ts and names none; importing the adapter's folder is how it would stop being harness-blind, and a second harness would then be an edit to the product instead of a second folder" },
           { from: "product", to: "codex", why: "flow's own product is handed a Harness by flow.ts and names none; importing Codex's folder is how it would stop being harness-blind" },
+          { from: "product", to: "antigravity", why: "flow's own product is handed a Harness by flow.ts and names none; importing Antigravity CLI's folder is how it would stop being harness-blind" },
           { from: "claude-code", to: "codex", why: "a harness is one folder and knows no other; the hook run they share is in the product, and a harness that read another's dialect would make the two one" },
           { from: "codex", to: "claude-code", why: "a harness is one folder and knows no other; the hook run they share is in the product, and a harness that read another's dialect would make the two one" },
+          { from: "claude-code", to: "antigravity", why: "a harness is one folder and knows no other; the hook run they share is in the product, and a harness that read another's dialect would make the two one" },
+          { from: "codex", to: "antigravity", why: "a harness is one folder and knows no other; the hook run they share is in the product, and a harness that read another's dialect would make the two one" },
+          { from: "antigravity", to: "claude-code", why: "a harness is one folder and knows no other; the hook run they share is in the product, and a harness that read another's dialect would make the two one" },
+          { from: "antigravity", to: "codex", why: "a harness is one folder and knows no other; the hook run they share is in the product, and a harness that read another's dialect would make the two one" },
           // THE PACKS, both ways. Outward first: a pack reaches `index.ts` and stops, which is the
           // same rule a guarded repo's own pack obeys from outside and the reason the door can be
           // trusted — a door only one kind of consumer has to use is not a door.

@@ -30,7 +30,7 @@ A moment is when a rule runs. What a moment takes follows from two facts about i
 
 ![The harness's hooks and git's hook, each delivering one of flow's five moments](../assets/moments.svg)
 
-The [harness](../reference/glossary.md#harness) is the program that runs the agent: Claude Code or Codex. It calls flow at four of the moments. Git calls flow at the commit. The same `flow.config.ts` guards a repo under both harnesses. [Moments](../reference/moments.md) has each one exactly.
+The [harness](../reference/glossary.md#harness) is the program that runs the agent: Claude Code, Codex or Antigravity CLI. It calls flow at four of the moments. Git calls flow at the commit. The same `flow.config.ts` guards a repo under all three. [Moments](../reference/moments.md) has each one exactly.
 
 ## Why content is judged at the commit
 

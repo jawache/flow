@@ -1,6 +1,6 @@
 # flow
 
-**Guardrails and breadcrumbs for AI coding agents, written as code.** A guardrail refuses a commit or a command. A breadcrumb is text shown to the agent when it applies. The rules are one TypeScript file in your repo. When a commit or a command breaks a rule, flow refuses it and tells the agent why, in your words. flow works with [Claude Code](https://claude.com/claude-code) and [Codex](https://developers.openai.com/codex), and its commit rules run for people too.
+**Guardrails and breadcrumbs for AI coding agents, written as code.** A guardrail refuses a commit or a command. A breadcrumb is text shown to the agent when it applies. The rules are one TypeScript file in your repo. When a commit or a command breaks a rule, flow refuses it and tells the agent why, in your words. flow works with [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex) and Antigravity CLI, and its commit rules run for people too.
 
 Instructions in an `AGENTS.md` or `CLAUDE.md` file are advice: an agent can misread or skip them, more often as a session grows long. A flow guardrail runs every time, at the moment it applies, and a refused action does not happen.
 
@@ -41,7 +41,7 @@ Adjust the command, then retry.
 
 ## Get started
 
-flow needs Node 24 or later, npm and git, and Claude Code or Codex for the session rules. Install it in the repo you want guarded, from GitHub, at a release tag:
+flow needs Node 24 or later, npm and git, and Claude Code, Codex or Antigravity CLI for the session rules. Install it in the repo you want guarded, from GitHub, at a release tag:
 
 ```sh
 cd my-repo
@@ -63,7 +63,7 @@ The tag holds flow's built files, and the lockfile pins the commit. npm 12 insta
 | Look up the rule grammar, the moments, `ctx` and test cases | [The config](./docs/user/reference/config.md) · [moments](./docs/user/reference/moments.md) · [`ctx`](./docs/user/reference/ctx.md) |
 | Look up a command, a switch or an exit code | [The flow command](./docs/user/reference/cli.md) |
 | Look up how a shell line is read | [The command parse](./docs/user/reference/parse.md) |
-| See what flow reads from your harness | [Claude Code](./docs/user/reference/claude-code.md) · [Codex](./docs/user/reference/codex.md) |
+| See what flow reads from your harness | [Claude Code](./docs/user/reference/claude-code.md) · [Codex](./docs/user/reference/codex.md) · [Antigravity CLI](./docs/user/reference/antigravity.md) |
 | Write your own check or pack | [How to write your own check, and share rules as a pack](./docs/user/how-to/write-your-own-check.md) |
 | See what a stock check does | [The checks](./docs/user/index.md#the-stock-checks--one-page-each) |
 | Understand why flow works the way it does | [How flow works](./docs/user/explanation/how-flow-works.md) |

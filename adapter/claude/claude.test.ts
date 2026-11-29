@@ -112,3 +112,20 @@ export default defineConfig([pack(demo)]);
     expect(first.stdout).not.toContain("demo.briefedOnly");
   });
 });
+
+describe("a session started with `claude --agent builder`", () => {
+  it("is the type `builder`, no subagent, so a rule bound to that category reaches it", async () => {
+    writeFileSync(
+      join(repo, "flow.config.ts"),
+      `import { breadcrumb, defineCategory, defineConfig, definePack, pack, session, spawnedAs } from ${JSON.stringify(new URL("../../index.ts", import.meta.url).pathname)};
+const builder = defineCategory("builder", spawnedAs({ types: ["builder"] }));
+const demo = definePack("demo", { forBuilder: breadcrumb().at(session).for(builder).text("For the builder.") });
+export default defineConfig([pack(demo)]);
+`,
+    );
+    const transcript = join(repo, "t.jsonl");
+    writeFileSync(transcript, `${JSON.stringify({ type: "agent-setting", agentSetting: "builder", sessionId: "s1" })}\n`);
+    const started = await runHook(claudeCode, "session-start", { session_id: "s1", transcript_path: transcript, cwd: repo, hook_event_name: "SessionStart" }, repo);
+    expect(started.stdout).toContain("For the builder.");
+  });
+});

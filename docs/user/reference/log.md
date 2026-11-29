@@ -54,7 +54,7 @@ The first line of the file. It has no `ts`, `seq`, `agent` or `agentType`.
 | Field | What it holds |
 | --- | --- |
 | `v` | The version of the log's format: `2` |
-| `harness` | The harness the session runs under: `claude-code` or `codex` |
+| `harness` | The harness the session runs under: `claude-code`, `codex` or `antigravity` |
 | `session` | The session id, as used in the file's name |
 | `started` | The time flow created the file, as an ISO 8601 string in UTC |
 | `branch` | The branch the worktree had checked out, or `null` |

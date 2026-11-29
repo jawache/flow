@@ -13,7 +13,7 @@ This guide shows you how to make a rule apply to one type of agent and not anoth
    const subagent = defineCategory("subagent", (facts) => facts.subagent);
    ```
 
-   - **`spawnedAs({ types: […] })`** matches the type an agent was started as. Under Claude Code that is the agent's name, and under Codex the agent's `name`, or `default`, `worker` or `explorer`.
+   - **`spawnedAs({ types: […] })`** matches the type an agent was started as. Under Claude Code that is the agent's name, and under Codex the agent's `name`, or `default`, `worker` or `explorer`. Under Antigravity CLI it is the name a subagent was started as, or the name after `agy --agent`.
    - **A function of your own** reads the facts the [harness](../reference/glossary.md#harness) wrote. `facts.subagent` is `true` for every subagent.
 
 2. Chain `.for(…)` on the entry, with one or more categories:

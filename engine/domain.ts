@@ -794,6 +794,26 @@ export interface SessionState {
    * first tool call that runs. Absent means nothing is held.
    */
   readonly heldForBrief?: true | undefined;
+  /**
+   * This agent's last hand-back was held open by flow, and has not been handed back since. Kept only for a harness whose
+   * `Stop` payload does not say a hook held the turn: its next hand-back is let through. Absent means it was not.
+   */
+  readonly turnHeld?: true | undefined;
+  /**
+   * Breadcrumbs decided for a tool call, for a harness that shows them at a later hook (`Harness.showsAt`): kept
+   * here until that hook runs. Absent means none are waiting.
+   */
+  readonly pending?: readonly Deferred[] | undefined;
+  /** How many compactions of this agent's transcript flow has already seen, for a harness that announces none by a hook. Absent means none. */
+  readonly compactions?: number | undefined;
+}
+
+/** A breadcrumb that was decided and is waiting to be shown: what `Shown` holds (adapter/domain.ts), kept in the state file. */
+export interface Deferred {
+  readonly entry: string | null;
+  readonly cause: Cause;
+  readonly moment?: BreadcrumbMoment | undefined;
+  readonly body: string;
 }
 
 /**
@@ -813,7 +833,7 @@ export function readState(text: string | null | undefined): SessionState {
     return { marks: {} };
   }
   if (typeof raw !== "object" || raw === null) return { marks: {} };
-  const held = raw as { categories?: unknown; marks?: unknown; trees?: unknown; heldForBrief?: unknown };
+  const held = raw as { categories?: unknown; marks?: unknown; trees?: unknown; heldForBrief?: unknown; turnHeld?: unknown; pending?: unknown; compactions?: unknown };
   const strings = (value: unknown): string[] | undefined =>
     Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
   const categories = strings(held.categories);
@@ -827,11 +847,21 @@ export function readState(text: string | null | undefined): SessionState {
       const read = treeFrom(tree);
       if (read !== null) trees[folder] = read;
     }
+  const pending: Deferred[] = [];
+  if (Array.isArray(held.pending))
+    for (const note of held.pending as unknown[]) {
+      const one = note as { entry?: unknown; cause?: unknown; moment?: unknown; body?: unknown } | null;
+      if (typeof one !== "object" || one === null || typeof one.body !== "string" || !(CAUSES as readonly string[]).includes(one.cause as string)) continue;
+      pending.push({ entry: typeof one.entry === "string" ? one.entry : null, cause: one.cause as Cause, ...(typeof one.moment === "string" ? { moment: one.moment as BreadcrumbMoment } : {}), body: one.body });
+    }
   return {
     ...(categories === undefined ? {} : { categories }),
     marks,
     ...(Object.keys(trees).length === 0 ? {} : { trees }),
     ...(held.heldForBrief === true ? { heldForBrief: true } : {}),
+    ...(held.turnHeld === true ? { turnHeld: true } : {}),
+    ...(pending.length === 0 ? {} : { pending }),
+    ...(typeof held.compactions === "number" && Number.isInteger(held.compactions) && held.compactions > 0 ? { compactions: held.compactions } : {}),
   };
 }
 

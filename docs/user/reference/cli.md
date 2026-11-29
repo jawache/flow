@@ -47,13 +47,14 @@ summary: "every `flow` command, what `flow init` writes and `flow uninstall` rem
 
 In a terminal, `flow init` is interactive.
 
-1. **It detects the harnesses.** A harness is detected by its folder in the repo, `.claude/` or `.codex/`, or by its program on the `PATH`, `claude` or `codex`.
+1. **It detects the harnesses.** A harness is detected by its folder or file in the repo, `.claude/`, `.codex/` or `.agents/hooks.json`, or by its program on the `PATH`, `claude`, `codex` or `agy`.
 2. **It prompts for the harnesses to register,** with each detected harness already selected:
 
    ```
    Which harnesses run agents in this repo?
-     [x] Claude Code   detected: .claude/
-     [ ] Codex         not found
+     [x] Claude Code       detected: .claude/
+     [ ] Codex             not found
+     [ ] Antigravity CLI   not found
    ```
 
 3. **It prints each warning that applies,** before it writes anything:
@@ -67,9 +68,9 @@ In a terminal, `flow init` is interactive.
 
 4. **It lists the files it is about to write, and prompts for a yes.**
 
-When `flow init` is not run in a terminal, as when an agent or a script runs it, it prompts for nothing. It registers the detected harnesses, or both when it detects none, prints the warnings, and writes.
+When `flow init` is not run in a terminal, as when an agent or a script runs it, it prompts for nothing. It registers the detected harnesses, or all three when it detects none, prints the warnings, and writes.
 
-`--harness` names the harnesses and skips the prompt: `--harness claude-code`, `--harness codex` or `--harness claude-code,codex`.
+`--harness` names the harnesses and skips the prompt: `--harness claude-code`, `--harness codex`, `--harness antigravity`, or several, as in `--harness claude-code,codex`.
 
 ## What `flow init` writes
 
@@ -81,6 +82,7 @@ When `flow init` is not run in a terminal, as when an agent or a script runs it,
 | `node_modules/@jawache/flow` | A link to the `flow` that is running. Written only when the repo does not install `@jawache/flow` itself |
 | `.claude/settings.json` | Claude Code's hook registrations, listed on [flow under Claude Code](./claude-code.md#the-hooks). Written when Claude Code is chosen |
 | `.codex/hooks.json` | Codex's hook registrations, listed on [flow under Codex](./codex.md#the-hooks). Written when Codex is chosen |
+| `.agents/hooks.json` | Antigravity CLI's hook registrations, listed on [flow under Antigravity CLI](./antigravity.md#the-hooks). Written when Antigravity CLI is chosen |
 | `core.hooksPath` | Set to `.githooks`, so git runs the hook. `flow init` sets it only when it is unset and `.git/hooks` holds no hooks. It is a setting of one clone, so run `flow init` in every new clone |
 
 `flow init` writes every registration inside the repo, whatever the repo is. It writes nothing to a machine-wide file.
@@ -98,7 +100,7 @@ flow ships one pack, behind `@jawache/flow/packs`. It has three entries:
 | --- | --- | --- | --- |
 | `flow.orientation` | [breadcrumb](./glossary.md#breadcrumb) | `session` | Tells the agent the repo is guarded, and that turning a [guardrail](./glossary.md#guardrail) off is a change to `flow.config.ts` |
 | `flow.noUninstall` | guardrail | `command` | Refuses `flow uninstall`, in any folder |
-| `flow.noDeleteGuardrails` | guardrail | `commit` | Refuses a commit that deletes `flow.config.ts`, `.claude/settings.json` or `.codex/hooks.json`. A deleted `.githooks/commit-msg` cannot refuse its own commit: `flow status` names it red |
+| `flow.noDeleteGuardrails` | guardrail | `commit` | Refuses a commit that deletes `flow.config.ts`, `.claude/settings.json`, `.codex/hooks.json` or `.agents/hooks.json`. A deleted `.githooks/commit-msg` cannot refuse its own commit: `flow status` names it red |
 
 To protect your own pack files too, add a rule of your own with [`protectedPath`](../checks/protected-path.md).
 
@@ -136,7 +138,7 @@ Once the `commit-msg` hook git runs calls flow, and is executable when git runs 
 | `core.hooksPath` | Unset when it is `.githooks` and the folder holds no other hook. `.githooks/` is then deleted if it is empty. When the folder holds another hook, `core.hooksPath` stays `.githooks` |
 | `.flow/` | Deleted, with its logs, recordings and switch files |
 | `node_modules/@jawache/flow` | Deleted when it is a link, which `flow init` writes when the repo does not install `@jawache/flow` itself |
-| `.claude/settings.json` and `.codex/hooks.json` | Each hook entry whose command ends with `flow hook <event>` is removed. An event left with no entry is removed. Every other key in the file is kept |
+| `.claude/settings.json`, `.codex/hooks.json` and `.agents/hooks.json` | Each hook entry whose command ends with `flow hook <event>` is removed. An event left with no entry is removed. Every other key in the file is kept |
 | The machine-wide Claude Code settings file | With `--machine` only: the entries flow 0.3 wrote are removed from `~/.claude/settings.json`, or from `$CLAUDE_CONFIG_DIR/settings.json` when that variable is set |
 
 `flow uninstall` leaves `flow.config.ts` and the packs it imports. Run `flow init` to wire the repo again.
@@ -176,10 +178,10 @@ For Codex with no hook run, the line names the two [trust gates](./glossary.md#t
 | `1` | **the report is no** — `flow status` found a fitting missing, `flow test` found a case that fails, or `flow facts`, `flow replay`, `flow init` or `flow uninstall` could not finish, as listed below |
 | `2` | **refused** — a rule blocked, or the config would not load, or a top-level verb was misused |
 
-A hook has two codes: 0 lets the action go ahead, and 2 refuses it and shows standard error to the agent.
+A hook of Claude Code or Codex has two codes: 0 lets the action go ahead, and 2 refuses it and shows standard error to the agent. A hook of Antigravity CLI exits 0, and refuses in its JSON output ([flow under Antigravity CLI](./antigravity.md#what-flow-writes-back)).
 
-- **A blocked action** exits 2, from every hook of a harness and from the git hook, with the message on standard error.
-- **A config that does not load** exits 2 from the git hook only. Every hook of a harness exits 0: `pre-tool-use`, `post-tool-use`, `session-start` and `subagent-start` pass the load error to the agent as added text, and `stop` and `subagent-stop` write it to standard error and let the turn end.
+- **A blocked action** exits 2, from every hook of Claude Code and Codex and from the git hook, with the message on standard error.
+- **A config that does not load** exits 2 from the git hook only. Every hook of a harness exits 0: `pre-tool-use`, `post-tool-use`, `session-start`, `subagent-start` and `pre-invocation` pass the load error to the agent as added text, and `stop` and `subagent-stop` write it to standard error and let the turn end.
 
 These commands exit 1:
 

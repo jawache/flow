@@ -57,7 +57,7 @@ A commit turns work in the tree into history. The git hook refuses every commit 
 flow reports a fault only while it runs. Two failures stop it from running at all:
 
 - **The hooks are not registered** with the [harness](../reference/glossary.md#harness), or, under Codex, not trusted. Nothing calls flow. See [the two trust gates](../reference/codex.md#the-two-trust-gates).
-- **The hooks cannot find `flow`.** The harness runs the call and shows the hook's error to you, not to the agent. git refuses the commit with `flow: not found`.
+- **The hooks cannot find `flow`.** The harness runs the call and shows the hook's error to you, not to the agent. Antigravity CLI refuses the call instead. git refuses the commit with `flow: not found`.
 
 Run `flow status` to check for both:
 

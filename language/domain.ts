@@ -200,7 +200,7 @@ export interface SessionFacts {
   head: string;
   /** True when this is a spawned subagent rather than the parent session. */
   subagent: boolean;
-  /** The agent type the host started this spawn as, from its hook message. Absent on a parent. */
+  /** The agent type the host started this spawn as, from its hook message. Absent on a parent, unless its harness knows a type the session was started as (`agy --agent <name>`). */
   agentType?: string | undefined;
   /**
    * @deprecated Always undefined: a category that reads it never matches. It came from the sidecar

@@ -8,7 +8,7 @@
 // it, and nothing else outside this folder imports it.
 
 import { join } from "node:path";
-import { DELIVERS } from "../domain.ts";
+import { DELIVERS, toResult } from "../domain.ts";
 import { projectRoot } from "../shell.ts";
 import type { Harness } from "../harness.ts";
 import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, briefHead, claimsPayload, hooksFile, ownTranscriptPath, parseEvents, requestsOf, spawnMeta, tokensFromTranscript, transcriptHead, turnActions } from "./domain.ts";
@@ -23,12 +23,18 @@ function machineSettingsPath(): string {
 export const codex: Harness = {
   id: "codex",
   name: "Codex",
-  detect: { folder: ".codex", program: "codex" },
+  detect: { marker: ".codex/", program: "codex" },
   trustNote: "runs a project's hooks only in a folder it trusts, and only once each hook is approved. Trust this folder in Codex, then approve flow's hooks with /hooks. A hook that `flow init` rewrites must be approved again (docs/user/reference/codex.md#the-two-trust-gates).",
   noHookNote: "Codex runs a project's hooks only in a trusted folder, and each hook only once approved in /hooks",
   events: HOOK_WORDS,
   delivers: DELIVERS,
   claims: claimsPayload,
+  read: (payload) => payload,
+  reply: toResult,
+  saysHeld: true,
+  showsAt: null,
+  // Codex has no `--agent`: the main session has no type.
+  startedAs: () => null,
   projectRoot,
   machineSettingsPath,
   // A Codex agent changes files through the shell: no tool call names one.
@@ -37,10 +43,9 @@ export const codex: Harness = {
   transcripts: {
     own: ownTranscriptPath,
     tokens: tokensFromTranscript,
+    compactions: () => 0,
     turn: turnActions,
     brief: briefHead,
-    // Codex has no `--agent`: the main session has no type.
-    sessionAgent: () => null,
     readStore,
     readTranscript,
     events: parseEvents,

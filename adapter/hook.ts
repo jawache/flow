@@ -24,7 +24,7 @@ import { basename, dirname, join, posix } from "node:path";
 import { type Category, refusalText, type LoadResult, type Settings, type TurnAction } from "../language/domain.ts";
 import { brief, categoriesIn, DELETED, guard, recorder, runRows, type AgentOf, type Identity, type Marks, type Notice, type Outcome, type RecordedStep, type Row, type SessionState, type Tree } from "../engine/domain.ts";
 import { appendRows, appendSteps, keepOutputs, isOff, isRecording, loadState, readRows, stickyIdentity, updateState, writeMarker } from "../engine/state.ts";
-import { agentOf, ALLOW, awaitsBrief, changeEvents, changeRow, commitRange, folderChanges, foldersToLook, hermeticEnv, holdsForBrief, isHookEvent, namedChange, nothingBound, noticesThatCouldShow, outsideOf, opensCall, reachesAnotherWorktree, readFault, ridesRefusal, sessionFactsFrom, shellChangesOf, shellReadRows, statusPaths, toEvent, toResult, toolRow, whileBroken, withShellChanges, workedPaths, worktreeFolders, worktreesWorkedIn, type AdapterEvent, type Answer, type BriefAdapterEvent, type EventWorld, type HookEvent, type Refused, type Shown } from "./domain.ts";
+import { agentOf, ALLOW, awaitsBrief, changeEvents, changeRow, commitRange, compactionsAt, folderChanges, foldersToLook, hermeticEnv, holdsForBrief, isHookEvent, isToolCall, namedChange, nothingBound, noticesThatCouldShow, outsideOf, opensCall, queue, reachesAnotherWorktree, readFault, ridesRefusal, sessionFactsFrom, shellChangesOf, shellReadRows, statusPaths, toEvent, toolRow, whileBroken, withShellChanges, workedPaths, worktreeFolders, worktreesWorkedIn, type AdapterEvent, type Answer, type BriefAdapterEvent, type EventWorld, type HookEvent, type Refused, type Shown } from "./domain.ts";
 import type { Harness, HookPayload, HookResult } from "./harness.ts";
 import { currentBranch, loadRegime, readText, realWorld } from "./shell.ts";
 
@@ -132,13 +132,8 @@ interface Session {
   readonly transcript: () => string | null;
   readonly tokens: () => number;
   readonly turn: () => readonly TurnAction[];
-  /** The agent the session itself runs as, from the parent's transcript; null when it runs as none. */
+  /** The agent the session itself was started as, when the harness knows one: asked once per hook run. Null when it runs as none. */
   readonly sessionAgent: () => string | null;
-}
-
-/** Is this a tool call's own hook: before it runs, or after it? */
-function isCall(hook: HookEvent): boolean {
-  return hook === "pre-tool-use" || hook === "post-tool-use";
 }
 
 /** Ask once, remember the answer. A hook is one short-lived process, so this lives and dies with it. */
@@ -162,6 +157,13 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
   const transcript = once((): string | null => (path === null ? null : readText(root, path)));
   const id = typeof payload.session_id === "string" && payload.session_id !== "" ? payload.session_id : "unknown";
   const who = agentOf(payload);
+  // The PARENT's transcript, `transcript_path` as sent: the session's own agent is its record.
+  const sessionAgent = once((): string | null =>
+    harness.startedAs(() => {
+      const sent = typeof payload.transcript_path === "string" ? payload.transcript_path : "";
+      return sent === "" ? null : readText(root, sent);
+    }),
+  );
   return {
     harness,
     root,
@@ -180,12 +182,7 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
       const actions = text === null ? [] : transcripts.turn(text, root);
       return withShellChanges(actions, shellChangesOf(readRows(root, id), who.agent));
     }),
-    // The PARENT's transcript, `transcript_path` as sent: the session's own agent is its record.
-    sessionAgent: once((): string | null => {
-      const sent = typeof payload.transcript_path === "string" ? payload.transcript_path : "";
-      const text = sent === "" ? null : readText(root, sent);
-      return text === null ? null : transcripts.sessionAgent(text);
-    }),
+    sessionAgent,
   };
 }
 
@@ -206,8 +203,11 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
  */
 function identityOf(session: Session, payload: HookPayload, categories: readonly Category[], briefPending: boolean): Identity {
   if (categories.length === 0) return { wearing: [], faults: [], fresh: false };
+  // The verdict is kept once reached, so the transcript and the harness's type are asked only for the first call.
+  const stored = loadState(session.root, session.id, session.who.agent).categories;
+  if (stored) return { wearing: stored, faults: [], fresh: false };
   const transcript = session.transcript();
-  const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript) });
+  const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript), sessionType: session.sessionAgent() });
   return stickyIdentity(session.root, session.id, session.who.agent, facts, categories, !briefPending);
 }
 
@@ -280,7 +280,7 @@ function lookAt(folders: readonly string[]): Map<string, Tree> {
 }
 
 /** The world a payload is read against — disk, and the turn, asked only if the moment needs them. */
-function eventWorld(root: string, session: Session, heldForBrief?: boolean): EventWorld {
+function eventWorld(root: string, session: Session, heldForBrief?: boolean, turnHeld?: boolean, compacted?: boolean): EventWorld {
   return {
     root,
     read: (path: string) => readText(root, path),
@@ -288,6 +288,8 @@ function eventWorld(root: string, session: Session, heldForBrief?: boolean): Eve
     sessionAgent: session.sessionAgent,
     home: homedir(),
     heldForBrief,
+    turnHeld,
+    compacted,
   };
 }
 
@@ -295,14 +297,28 @@ function eventWorld(root: string, session: Session, heldForBrief?: boolean): Eve
  * ONE payload, judged. The live half of the pipeline, in the order the pieces become knowable.
  *
  * The shape is deliberately flat rather than a hook function per event: the events differ in what
- * they CARRY (toEvent's job) and in how their answer is rendered (toResult's job), and the middle —
+ * they CARRY (toEvent's job) and in how their answer is rendered (the harness's `reply`), and the middle —
  * load, classify, run, log — is identical for all of them. The old engine had five files here, and the
  * off switch, the session marker and the fault handling were each written out four or five times
  * with small differences nobody had chosen.
  */
-export async function runHook(harness: Harness, hook: HookEvent, payload: HookPayload, root: string): Promise<HookResult> {
+export async function runHook(harness: Harness, hook: HookEvent, sent: HookPayload, root: string): Promise<HookResult> {
+  const answer = await run(harness, hook, harness.read(sent), root);
+  const result = harness.reply(hook, answer);
+  // TURN-END IS TOLD RATHER THAN HELD: see `outage`. Exit 0, and the sentence goes where a human and the log see it.
+  return answer.told === null || answer.told === undefined ? result : { ...result, stderr: `${answer.told}\n` };
+}
+
+/** What `run` hands back: the answer, and the sentence a broken config tells at a hand-back (`Outage`). */
+type Told = Answer & { readonly told?: string | null | undefined };
+
+/** Nothing refused, nothing shown: what a repo with no config, or the switch off, answers. */
+const NOTHING: Told = { refused: [], shown: [] };
+
+/** One payload, in the shared run's words, judged. */
+async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root: string): Promise<Told> {
   const regime = await loadRegime(root);
-  if (regime.kind === "none") return ALLOW;
+  if (regime.kind === "none") return NOTHING;
 
   const off = isOff(root);
   const session = sessionOf(harness, payload, root);
@@ -310,7 +326,7 @@ export async function runHook(harness: Harness, hook: HookEvent, payload: HookPa
   // THE SESSION MARKER, written on every tool call: the commit gate is spawned by git, outside any
   // session, so this is the only way a later `git commit` can attribute its refusals to the chat
   // that caused them. Best-effort by construction — `writeMarker` answers a boolean.
-  if (isCall(hook) && !off && session.id !== "unknown") writeMarker(root, session.id, session.who, session.branch);
+  if (isToolCall(hook) && !off && session.id !== "unknown") writeMarker(root, session.id, session.who, session.branch);
 
   const tool = typeof payload.tool_name === "string" ? payload.tool_name : "";
 
@@ -319,16 +335,21 @@ export async function runHook(harness: Harness, hook: HookEvent, payload: HookPa
   // fact, "flow is off", and get the same answer: `whileBroken` refuses nothing and hands the agent
   // the load error. They are asked in sequence only because the second needs the LoadResult the
   // first does not have.
-  const outage = (sentence: string): HookResult => {
-    if (off) return ALLOW;
+  const outage = (sentence: string): Told => {
+    if (off) return NOTHING;
     // A tool other than Bash is first seen after it ran, so that is where the agent is told.
-    const answer = whileBroken(toEvent(hook, payload, eventWorld(root, session)), sentence, opensCall(hook, tool));
-    const result = toResult(hook, answer);
-    // TURN-END IS TOLD RATHER THAN HELD. `whileBroken` says why; this is the only place that can
-    // write it, because a note on the hand-back rails would keep the agent working, and `toResult`
-    // speaks only the two the host reads. Exit 0 — the turn ends, and the sentence goes where a
-    // human and the log see it.
-    return answer.told === null ? result : { ...result, stderr: `${answer.told}\n` };
+    // TURN-END IS TOLD RATHER THAN HELD. `whileBroken` says why; `runHook` writes it, because a note
+    // on the hand-back rails would keep the agent working, and a reply speaks only what the host reads.
+    const told = whileBroken(toEvent(hook, payload, eventWorld(root, session)), sentence, opensCall(hook, tool));
+    // A harness that reads what a tool call decided at a later hook is told the load error there too, once for each call (`queue`).
+    if (harness.showsAt === null) return told;
+    let shown: readonly Shown[] = told.shown;
+    updateState(root, session.id, session.who.agent, (state) => {
+      const queued = queue({ hook, showsAt: harness.showsAt, waiting: state.pending ?? [], decided: told.shown });
+      shown = queued.shown;
+      return { ...state, pending: queued.waiting.length === 0 ? undefined : queued.waiting };
+    });
+    return { ...told, shown };
   };
   if (regime.kind === "broken") return outage(regime.message);
 
@@ -340,7 +361,7 @@ export async function runHook(harness: Harness, hook: HookEvent, payload: HookPa
   const taping = isRecording(root);
   // NOTHING BOUND HERE, NOTHING READ: a hand-back with no turn-end entry to run is answered before
   // either transcript is opened, unless it is being recorded.
-  if (nothingBound(hook, load.entries, taping)) return ALLOW;
+  if (nothingBound(hook, load.entries, taping)) return NOTHING;
 
   const entries = load.entries;
   // A SUBAGENT STARTING BEFORE ITS BRIEF IS WRITTEN: who it is is read without remembering it, and
@@ -357,13 +378,16 @@ export async function runHook(harness: Harness, hook: HookEvent, payload: HookPa
   // READ AFTER the identity was settled, deliberately: `stickyIdentity` writes the classification
   // into this same file.
   const stored = loadState(root, session.id, session.who.agent);
-  const events = toEvent(hook, payload, eventWorld(root, session, stored.heldForBrief === true));
+  // A COMPACTION A HARNESS ANNOUNCES BY NO HOOK is read from the transcript, at the hook before its next model request, once for each.
+  const inTranscript = hook === "pre-invocation" && !off ? harness.transcripts.compactions(session.transcript() ?? "") : 0;
+  const compactions = compactionsAt(hook, payload, stored.compactions ?? 0, inTranscript);
+  const events = toEvent(hook, payload, eventWorld(root, session, stored.heldForBrief === true, stored.turnHeld === true, compactions.fresh > 0));
   const rows: Row[] = [];
 
   // The flight recorder goes FIRST, so the tool row precedes the guardrail rows about the same call
   // and the stream reads in the order things happened. A shell command is recorded before it runs,
   // because one the guard refuses never reaches PostToolUse; every other call is recorded after.
-  if (isCall(hook) && !off && opensCall(hook, tool)) {
+  if (isToolCall(hook) && !off && opensCall(hook, tool)) {
     const row = toolRow(payload, root, harness.editedFile(payload) !== null);
     if (row) rows.push(row);
     if (hook === "pre-tool-use") rows.push(...shellReadRows(payload, root, homedir()));
@@ -371,15 +395,17 @@ export async function runHook(harness: Harness, hook: HookEvent, payload: HookPa
 
   const steps: RecordedStep[] = [];
 
-  const answer = await judge({ events, session, load, settings: config.settings, identity, briefPending, off, hook, payload, rows, steps: taping ? steps : null, looked });
+  const answer = await judge({ events, compactions, session, load, settings: config.settings, identity, briefPending, off, hook, payload, rows, steps: taping ? steps : null, looked });
   if (!off) appendRows({ root, session: session.id, harness: harness.id, branch: session.branch, who: session.who }, rows);
   if (taping) appendSteps(root, session.id, steps);
-  return toResult(hook, answer);
+  return answer;
 }
 
 /** The middle of the run: every event through the engine, and the rows that record what happened. */
 async function judge(args: {
   readonly events: readonly AdapterEvent[];
+  /** The compactions this hook announces, and the count to keep (`compactionsAt`). */
+  readonly compactions: { readonly fresh: number; readonly stored: number };
   readonly session: Session;
   readonly load: LoadResult;
   readonly settings: Settings;
@@ -395,7 +421,7 @@ async function judge(args: {
   /** What git lists as changed in each working folder now, taken before the call's events were read. */
   readonly looked: ReadonlyMap<string, Tree>;
 }): Promise<Answer> {
-  const { events, session, load, settings, identity, briefPending, off, hook, payload, rows, steps, looked } = args;
+  const { events, compactions, session, load, settings, identity, briefPending, off, hook, payload, rows, steps, looked } = args;
   const blocked: Refused[] = [];
   const shown: Shown[] = [];
   const world = realWorld(session.root);
@@ -404,9 +430,10 @@ async function judge(args: {
   // A COMPACTION is the boundary where the agent stops knowing what it was told, and it removes
   // every breadcrumb's text from its context. The host announces it on the session rail (`source:
   // "compact"`), which is why flow registers no compaction hook of its own — a second registration
-  // on one moment is the duplicate the hook grammar exists to prevent.
-  const compacted = hook === "session-start" && payload.source === "compact";
-  if (compacted && !off) rows.push({ kind: "compaction" });
+  // on one moment is the duplicate the hook grammar exists to prevent. A harness with no such announcement has it read
+  // from the transcript instead (`compactionsAt`).
+  const compacted = compactions.fresh > 0;
+  if (!off) for (let each = 0; each < compactions.fresh; each++) rows.push({ kind: "compaction" });
   if (compacted) steps?.push({ rail: "compaction" });
 
   for (const event of events) {
@@ -448,7 +475,13 @@ async function judge(args: {
   }
 
   const briefEvents = events.filter((event): event is BriefAdapterEvent => event.rail === "brief");
-  if (off || (briefEvents.length === 0 && looked.size === 0)) return { refused: blocked, shown };
+  // A harness whose payload does not say a hook held the turn open is told so by what flow keeps (`turnHeld`): a hand-back that flow held is let through, and that clears it.
+  const keepsHeld = !session.harness.saysHeld && (hook === "stop" || hook === "subagent-stop");
+  const waiting = off ? [] : (loadState(session.root, session.id, session.who.agent).pending ?? []);
+  if (off || (briefEvents.length === 0 && looked.size === 0 && waiting.length === 0)) {
+    if (keepsHeld && !off && loadState(session.root, session.id, session.who.agent).turnHeld === true) updateState(session.root, session.id, session.who.agent, (state) => ({ ...state, turnHeld: undefined }));
+    return { refused: blocked, shown };
+  }
 
   // THE BREADCRUMBS, under the state's lock. Two hooks of one agent can run at once — it made two
   // calls together — and each reads the marks, decides, and writes them: without the lock the second
@@ -500,8 +533,8 @@ async function judge(args: {
 
     for (const event of all) {
       // A REFUSED CALL CARRIES NO NOTES, and this is the one place it is kept from them: a note is not
-      // judged for it, so `toResult` is handed none, and nothing is marked shown to stay silent until
-      // drift. A held TURN is the exception: its note is judged, and `toResult` passes it to the
+      // judged for it, so the reply is handed none, and nothing is marked shown to stay silent until
+      // drift. A held TURN is the exception: its note is judged, and the reply passes it to the
       // agent with the refusal.
       if (blocked.length > 0 && !ridesRefusal(event.moment)) continue;
       if (event.moment === "session") held = briefPending && load.ok && holdsForBrief(load.entries);
@@ -540,7 +573,10 @@ async function judge(args: {
       if (notices.length > 0) rows.push(...runRows(event.moment, { effects: notices, tallies: [] } satisfies Outcome, 1));
     }
 
-    return { ...state, marks, trees: looked.size === 0 ? state.trees : { ...state.trees, ...Object.fromEntries(looked) }, heldForBrief: held ? true : undefined };
+    // A HARNESS THAT READS THE BREADCRUMBS OF A TOOL CALL AT A LATER HOOK has them kept here until that hook runs (`queue`).
+    const queued = queue({ hook, showsAt: session.harness.showsAt, waiting: state.pending ?? [], decided: shown });
+    shown.splice(0, shown.length, ...queued.shown);
+    return { ...state, marks, trees: looked.size === 0 ? state.trees : { ...state.trees, ...Object.fromEntries(looked) }, heldForBrief: held ? true : undefined, pending: queued.waiting.length === 0 ? undefined : queued.waiting, compactions: compactions.stored > 0 ? compactions.stored : state.compactions, ...(keepsHeld ? { turnHeld: blocked.length > 0 || shown.length > 0 ? (true as const) : undefined } : {}) };
   });
   return { refused: blocked, shown };
 }

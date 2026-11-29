@@ -1,0 +1,12 @@
+{
+  "conversationId": "7d907f80-bcce-471c-9da0-33e760d8a608",
+  "subagentDescriptor": {
+    "typeName": "reviewer",
+    "role": "Reviewer Note Checker"
+  },
+  "state": "SUBAGENT_STATE_ALIVE",
+  "spawnStepIndex": 3,
+  "workspaceUris": [
+    "file:///repo"
+  ]
+}

@@ -16,7 +16,7 @@
 // shell.ts for what every harness shares, product.ts for the verbs, archive.ts for `flow facts`.
 
 import { followSteps, GIT_VALUE_OPTS, gitCommand, inScope, isBreadcrumbMoment, isGuardrailMoment, isOption, parseCommandLine, parseShellSteps, programName, resolveFrom, stepCommands, type BreadcrumbMoment, type Ctx, type EntrySpec, type ExecResult, type GuardrailMoment, type LoadedEntry, type LoadResult, type Moment, type Refusal, type SessionFacts, type Settings, type ShellCommand, type ShellStart, type ShellStep, type TurnAction } from "../language/domain.ts";
-import { brief, covers, FLOW_DIR, fires, formatBlock, insideRepo, momentsView, namedAgent, universe, watching, type AgentOf, type Block, type Cause, type Bound, type Marks, type Metrics, type Notice, type MomentsView, type Row, type TerrainNode, type Tree } from "../engine/domain.ts";
+import { brief, covers, FLOW_DIR, fires, formatBlock, insideRepo, momentsView, namedAgent, universe, watching, type AgentOf, type Block, type Bound, type Deferred, type Marks, type Metrics, type Notice, type MomentsView, type Row, type TerrainNode, type Tree } from "../engine/domain.ts";
 import { gitCommands, missingGrammarText, quoteArg } from "../checks/domain.ts";
 import type {
   Delivered,
@@ -83,6 +83,24 @@ export function configImports(configText: string): readonly string[] {
 // of this file. It takes the entry's KIND as well as the moment, and it has to: a moment that is a
 // word in both vocabularies may be delivered for one kind only, and a reader that took the moment
 // alone would answer "delivered" for the other, which is the single lie these two lists prevent.
+
+/**
+ * JSON that should be an object, or null — THE reader, and there is one because there is one rule.
+ *
+ * Claude Code's transcript line and sidecar and Antigravity CLI's step and subagent record answer to it. Both are read off disk, both can be
+ * hand-edited, half-written or simply not what was expected, and "an array parses fine and is not a
+ * record" is the sort of thing two copies of this would eventually disagree about.
+ */
+export function parseObject(raw: string | null): Record<string, unknown> | null {
+  if (raw === null || raw.trim() === "") return null;
+  let held: unknown;
+  try {
+    held = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  return typeof held === "object" && held !== null && !Array.isArray(held) ? (held as Record<string, unknown>) : null;
+}
 
 /**
  * Whatever the host put there, as a string — a payload field is JSON and may be anything.
@@ -1508,6 +1526,11 @@ export function repoFirst(root: string, verb: string): string {
   return `f="${root}/${PACKAGE_BIN}"; [ -f "$f" ] && exec node "$f" ${verb}`;
 }
 
+/** The command a harness's hook registration runs: the repo's own flow first, then the PATH's. `root` is how the harness's hook shell names the repo. */
+export function hookLine(root: string, hook: HookEvent): string {
+  return `${repoFirst(root, `hook ${hook}`)}; exec flow hook ${hook}`;
+}
+
 // ── the git gate ─────────────────────────────────────────────────────────────
 
 /**
@@ -1878,18 +1901,18 @@ export function listsFlow(manifest: string | null): boolean {
 }
 
 
-/** One harness, and what the shell found of it in this repo: its folder, and its program on the `PATH`. */
+/** One harness, and what the shell found of it in this repo: what it leaves there, and its program on the `PATH`. */
 export interface Found {
   readonly harness: HarnessFacts;
-  /** Its folder is in the repo. */
-  readonly folder: boolean;
+  /** Its marker (`detect.marker`) is in the repo. */
+  readonly marker: boolean;
   /** Its program is in a folder on the `PATH`. */
   readonly program: boolean;
 }
 
-/** How a harness was detected, as the prompt says it, or null when it was not: its folder first, then its program. */
-export function detection({ harness, folder, program }: Found): string | null {
-  if (folder) return `${harness.detect.folder}/`;
+/** How a harness was detected, as the prompt says it, or null when it was not: its marker first, then its program. */
+export function detection({ harness, marker, program }: Found): string | null {
+  if (marker) return harness.detect.marker;
   return program ? `${harness.detect.program} on the PATH` : null;
 }
 
@@ -3060,6 +3083,7 @@ export const HOOK_EVENTS = [
   "stop",
   "subagent-stop",
   "notification",
+  "pre-invocation",
 ] as const;
 
 export type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -3077,6 +3101,7 @@ export const HOST_EVENT: Record<HookEvent, string> = {
   stop: "Stop",
   "subagent-stop": "SubagentStop",
   notification: "Notification",
+  "pre-invocation": "PreInvocation",
 };
 
 /**
@@ -3144,6 +3169,10 @@ export interface EventWorld {
    * True only on a subagent's tool call before one has judged them; its PreToolUse then judges them.
    */
   readonly heldForBrief?: boolean | undefined;
+  /** Flow held this agent's last turn open and it has not handed back since: a harness whose payload does not say so (`Harness.saysHeld`) is told by this. */
+  readonly turnHeld?: boolean | undefined;
+  /** The harness announces a compaction by no hook, and this agent's transcript holds one flow has not yet seen. */
+  readonly compacted?: boolean | undefined;
   /** The home directory, for a Bash read through `~`. Absent, such a path is simply not named. */
   readonly home?: string | undefined;
 }
@@ -3464,7 +3493,7 @@ export function toEvent(hook: HookEvent, payload: HookPayload, world: EventWorld
     case "subagent-stop":
       // The host's OWN loop-breaker, honoured: a stop hook already held this turn open once and the
       // agent carried on, so blocking again is how a session gets wedged inside its own rule.
-      if (payload.stop_hook_active === true) return [];
+      if (payload.stop_hook_active === true || world.turnHeld === true) return [];
       // A HAND-BACK NOBODY SPAWNED. The host's own agents send SubagentStop too; they run no rule.
       if (hook === "subagent-stop" && internalAgent(payload, world.sessionAgent ?? (() => null))) return [];
       // The turn is the one this agent took: the shell reads it from the agent's own transcript,
@@ -3480,6 +3509,11 @@ export function toEvent(hook: HookEvent, payload: HookPayload, world: EventWorld
       // is not something a guardrail or a breadcrumb has a word for. The entry exists so the
       // registration is answered deliberately rather than falling through an unknown-event path.
       return [];
+
+    case "pre-invocation":
+      // Antigravity CLI's, and the hook at which it reads what the calls before it decided (`queue`). A compaction made the agent forget
+      // what it was told, so the `session` breadcrumbs are shown again.
+      return world.compacted === true ? [{ rail: "brief", moment: "session" }] : [];
   }
 }
 
@@ -3554,6 +3588,33 @@ export function awaitsBrief(hook: HookEvent, transcript: string | null): boolean
  */
 export function holdsForBrief(entries: readonly LoadedEntry[]): boolean {
   return entries.some((entry) => entry.spec.kind === "breadcrumb" && fires(entry.spec, "session") && (entry.spec.for ?? []).length > 0);
+}
+
+/**
+ * The compactions this hook announces (`fresh`): a session start that says it follows one, or a harness's model request, where the
+ * transcript holds more than `stored`, the count flow has already kept. `stored` is the count to keep from now on.
+ */
+export function compactionsAt(hook: HookEvent, payload: HookPayload, stored: number, inTranscript: number): { readonly fresh: number; readonly stored: number } {
+  if (hook === "session-start") return { fresh: payload.source === "compact" ? 1 : 0, stored };
+  if (hook !== "pre-invocation") return { fresh: 0, stored };
+  return { fresh: Math.max(0, inTranscript - stored), stored: Math.max(stored, inTranscript) };
+}
+
+/**
+ * Where the breadcrumbs of one hook go, for a harness that reads them at a later hook (`Harness.showsAt`):
+ * a tool call's hook adds what it decided to the ones waiting, and `showsAt` hands over everything waiting.
+ * Any other hook, or a harness with none, shows what it decided and leaves the waiting ones as they are.
+ */
+export function queue(args: { readonly hook: HookEvent; readonly showsAt: HookEvent | null; readonly waiting: readonly Shown[]; readonly decided: readonly Shown[] }): { readonly waiting: readonly Shown[]; readonly shown: readonly Shown[] } {
+  const { hook, showsAt, waiting, decided } = args;
+  if (showsAt === null) return { waiting, shown: decided };
+  if (hook === showsAt) return { waiting: [], shown: [...waiting, ...decided] };
+  return isToolCall(hook) ? { waiting: [...waiting, ...decided], shown: [] } : { waiting, shown: decided };
+}
+
+/** Is this a tool call's own hook: before it runs, or after it? */
+export function isToolCall(hook: HookEvent): boolean {
+  return hook === "pre-tool-use" || hook === "post-tool-use";
 }
 
 /**
@@ -3866,14 +3927,8 @@ export function withShellChanges(actions: readonly TurnAction[], changes: readon
   return actions.flatMap((action, i) => [...(before.get(i) ?? []).map((path): TurnAction => ({ did: "edit", path })), action]);
 }
 
-/** A note with its prose resolved: a `file:` breadcrumb is read by the shell, never here. */
-export interface Shown {
-  readonly entry: string | null;
-  readonly cause: Cause;
-  /** The moment that showed it; the header names it. Absent on the load error. */
-  readonly moment?: BreadcrumbMoment | undefined;
-  readonly body: string;
-}
+/** A note with its prose resolved: a `file:` breadcrumb is read by the shell, never here. The moment that showed it is absent on the load error. */
+export type Shown = Deferred;
 
 /** Everything one payload produced, ready to become something the host understands. */
 export interface Answer {
@@ -4047,12 +4102,14 @@ export function readFault(hook: HookEvent, why: "unreadable" | "unparseable", de
  *
  * `head` is the brief at the top of this agent's own transcript, a subagent's included: the harness reads it.
  */
-export function sessionFactsFrom(args: { readonly payload: HookPayload; readonly head: string }): SessionFacts {
+export function sessionFactsFrom(args: { readonly payload: HookPayload; readonly head: string; readonly sessionType?: string | null }): SessionFacts {
   const { agent, agentType } = agentOf(args.payload);
+  // A session has a type only when its harness knows one (`Harness.startedAs`): never for a subagent, whose type is its own.
+  const type = agent === "main" && typeof args.sessionType === "string" && args.sessionType !== "" ? args.sessionType : agentType;
   return {
     head: args.head,
     subagent: agent !== "main",
-    ...(agentType === undefined ? {} : { agentType }),
+    ...(type === undefined ? {} : { agentType: type }),
   };
 }
 
@@ -4148,6 +4205,13 @@ export interface HooksFile {
   readonly retired: ReadonlyMap<string, string>;
   /** The command a registration runs for one hook. */
   readonly command: (hook: HookEvent) => string;
+  /**
+   * Where the events are in the file: the key of the object that holds them. Absent, it is `hooks`, as in Claude Code's
+   * settings file and Codex's `hooks.json`. Antigravity CLI's file holds them in a hook of its own, named by its key.
+   */
+  readonly home?: string;
+  /** The host's names of the events whose entries are a command alone, `{ type, command }`, with no matcher and no `hooks` inside. */
+  readonly flat?: readonly string[];
 }
 
 /**
@@ -4161,6 +4225,8 @@ export interface HooksFile {
 export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" | "hooks" | "registeredEvents" | "staleRegistrations" | "bareRegistrations" | "withRegistrations" | "withoutRegistrations"> & { readonly ourHookCommand: (command: string) => boolean; readonly bareHook: (command: string) => HookEvent | null } {
   const REGISTERED = spec.registered;
   const RETIRED = spec.retired;
+  const HOME = spec.home ?? "hooks";
+  const FLAT = new Set(spec.flat ?? []);
   const HOOK_REGISTRATIONS: readonly Registration[] = REGISTERED.map(({ hook, matcher }) => ({
     event: HOST_EVENT[hook],
     command: spec.command(hook),
@@ -4190,8 +4256,8 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
 
   /** Every hook array in a settings file, by event. Loose: it is somebody's hand-edited JSON. */
   function hookArrays(settings: unknown): Record<string, unknown[]> {
-    const held = (settings && typeof settings === "object" ? settings : {}) as { hooks?: unknown };
-    const hooks = (held.hooks && typeof held.hooks === "object" ? held.hooks : {}) as Record<string, unknown>;
+    const held = (settings && typeof settings === "object" ? settings : {}) as Record<string, unknown>;
+    const hooks = (held[HOME] && typeof held[HOME] === "object" ? held[HOME] : {}) as Record<string, unknown>;
     const out: Record<string, unknown[]> = {};
     for (const [event, value] of Object.entries(hooks)) if (Array.isArray(value)) out[event] = value;
     return out;
@@ -4208,8 +4274,14 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
     return typeof command === "string" ? command : null;
   }
 
+  /** Is this entry a command alone, as a flat event holds one? */
+  function isBare(entry: unknown): boolean {
+    return commandOf(entry) !== null && !Array.isArray((entry as { hooks?: unknown }).hooks);
+  }
+
   /** The commands of one entry of a hook array. */
   function commandsOf(entry: unknown): string[] {
+    if (isBare(entry)) return [commandOf(entry) as string];
     const inner = (entry as { hooks?: unknown } | null)?.hooks;
     if (!Array.isArray(inner)) return [];
     return inner.flatMap((held) => commandOf(held) ?? []);
@@ -4261,6 +4333,7 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
   function withoutOurs(entries: readonly unknown[]): unknown[] {
     return entries.flatMap((entry) => {
       if (!isOurs(entry)) return [entry];
+      if (isBare(entry)) return [];
       const shared = entry as Record<string, unknown> & { hooks: unknown[] };
       const kept = shared.hooks.filter((inner) => {
         const command = commandOf(inner);
@@ -4280,7 +4353,7 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
   function rewrittenOurs(settings: unknown, stale: ReadonlySet<string>, bare: ReadonlySet<string>): Record<string, unknown> {
     const held = (settings && typeof settings === "object" ? settings : {}) as Record<string, unknown>;
     const arrays = hookArrays(settings);
-    const hooks: Record<string, unknown> = { ...(held["hooks"] as Record<string, unknown> | undefined) };
+    const hooks: Record<string, unknown> = { ...(held[HOME] as Record<string, unknown> | undefined) };
     const matcherOf = new Map(HOOK_REGISTRATIONS.map((r) => [r.event, r.matcher]));
     const emptied = new Set<string>();
     for (const event of new Set([...stale, ...bare])) {
@@ -4292,6 +4365,10 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
       }
       hooks[event] = (arrays[event] ?? []).map((entry) => {
         if (!isOurs(entry)) return entry;
+        if (isBare(entry)) {
+          const word = bareHook(commandOf(entry) as string);
+          return word === null ? entry : { ...(entry as Record<string, unknown>), command: spec.command(word) };
+        }
         const ours = entry as Record<string, unknown> & { hooks: unknown[] };
         return {
           ...ours,
@@ -4329,10 +4406,12 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
     for (const registration of wanted) {
       hooks[registration.event] = [
         ...(arrays[registration.event] ?? []),
-        {
-          ...(registration.matcher === undefined ? {} : { matcher: registration.matcher }),
-          hooks: [{ type: "command", command: registration.command }],
-        },
+        FLAT.has(registration.event)
+          ? { type: "command", command: registration.command }
+          : {
+              ...(registration.matcher === undefined ? {} : { matcher: registration.matcher }),
+              hooks: [{ type: "command", command: registration.command }],
+            },
       ];
     }
     // THE REPORT, in registration order: each event added, rewritten or removed, once, with why.
@@ -4346,7 +4425,7 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
       if (why.length > 0) changed.push(`${event} (${why.join(", ")})`);
       else if (!already.has(event) && !RETIRED.has(event)) changed.push(event);
     }
-    return { settings: { ...base, hooks }, changed };
+    return { settings: { ...base, [HOME]: hooks }, changed };
   }
 
   /**
@@ -4366,7 +4445,7 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
     const held = settings as Record<string, unknown>;
     const ours = new Set(removed);
     const hooks: Record<string, unknown> = {};
-    for (const [event, value] of Object.entries(held["hooks"] as Record<string, unknown>)) {
+    for (const [event, value] of Object.entries(held[HOME] as Record<string, unknown>)) {
       if (!ours.has(event)) {
         hooks[event] = value;
         continue;
@@ -4374,8 +4453,8 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
       const left = withoutOurs(value as unknown[]);
       if (left.length > 0) hooks[event] = left;
     }
-    const rest = Object.fromEntries(Object.entries(held).filter(([key]) => key !== "hooks"));
-    return { settings: Object.keys(hooks).length === 0 ? rest : { ...held, hooks }, removed };
+    const rest = Object.fromEntries(Object.entries(held).filter(([key]) => key !== HOME));
+    return { settings: Object.keys(hooks).length === 0 ? rest : { ...held, [HOME]: hooks }, removed };
   }
 
   return { registrations: HOOK_REGISTRATIONS, hooks: HOOK_COSTS, ourHookCommand, bareHook, registeredEvents, staleRegistrations, bareRegistrations, withRegistrations, withoutRegistrations };

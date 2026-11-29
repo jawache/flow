@@ -9,7 +9,7 @@
 // chooses it, and nothing else outside this folder imports it.
 
 import { join } from "node:path";
-import { DELIVERS, HOOK_EVENTS } from "../domain.ts";
+import { DELIVERS, HOOK_EVENTS, toResult } from "../domain.ts";
 import type { Harness, HookPayload } from "../harness.ts";
 import { HOST_SURFACE, REPO_SETTINGS, agentSettingOf, briefHead, editedFile, hooksFile, ownTranscriptPath, parseEvents, requestsOf, spawnMeta, spawnsIn, steerOf, tokensFromTranscript, transcriptHead, turnActions } from "./domain.ts";
 import { configRoot, readStore, readTranscript } from "./store.ts";
@@ -42,12 +42,20 @@ function machineSettingsPath(): string {
 export const claudeCode: Harness = {
   id: "claude-code",
   name: "Claude Code",
-  detect: { folder: ".claude", program: "claude" },
+  detect: { marker: ".claude/", program: "claude" },
   trustNote: null,
   noHookNote: null,
   events: HOOK_EVENTS,
   delivers: DELIVERS,
   claims,
+  read: (payload) => payload,
+  reply: toResult,
+  saysHeld: true,
+  showsAt: null,
+  startedAs: (parentTranscript) => {
+    const text = parentTranscript();
+    return text === null ? null : agentSettingOf(text);
+  },
   projectRoot,
   machineSettingsPath,
   editedFile,
@@ -55,9 +63,9 @@ export const claudeCode: Harness = {
   transcripts: {
     own: ownTranscriptPath,
     tokens: tokensFromTranscript,
+    compactions: () => 0,
     turn: turnActions,
     brief: briefHead,
-    sessionAgent: agentSettingOf,
     readStore,
     readTranscript,
     events: parseEvents,

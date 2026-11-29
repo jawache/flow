@@ -10,7 +10,7 @@
 // FIVE THINGS FLOW ASKS OF A HARNESS, and the interface has one member for each:
 //
 //   the events it is called with   `events`, and `claims` tells its payload from another's → HookPayload
-//   the replies flow gives         `HookResult`: stdout, stderr, an exit code
+//   the replies flow gives         `reply`: the run's Answer as a `HookResult`: stdout, stderr, an exit code
 //   registering                    `registering`: where the harness's settings live, what flow adds
 //   the type of the agent acting   carried in what `run` hands the engine (`AgentOf`, engine/domain.ts)
 //   the transcript reads           `transcripts`: the harness's store, read after the fact, and the
@@ -21,6 +21,7 @@
 // without a cycle.
 
 import type { BreadcrumbMoment, GuardrailMoment, TurnAction } from "../language/domain.ts";
+import type { Answer, HookEvent } from "./domain.ts";
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // RESULTS — effects become an exit code, a line on stderr, or a decision object
@@ -30,9 +31,9 @@ import type { BreadcrumbMoment, GuardrailMoment, TurnAction } from "../language/
 export interface HookResult {
   /** stdout — a JSON decision the host reads. Empty means nothing to say. */
   readonly stdout: string;
-  /** stderr — the refusal, shown to the model on exit 2 and to the human otherwise. */
+  /** stderr — the refusal, shown to the model on exit 2 (Claude Code, Codex), and to the human otherwise. */
   readonly stderr: string;
-  /** 0 allows; 2 blocks. Never anything else — those are the host's two codes. */
+  /** 0 allows, or carries a refusal on stdout for a harness that reads one there; 2 blocks. Never anything else — those are the host's two codes. */
   readonly exitCode: 0 | 2;
 }
 
@@ -245,12 +246,12 @@ export interface Transcripts {
   readonly own: (payload: HookPayload) => string | null;
   /** How many tokens the conversation holds in its context now, for `driftTokens`. 0 when it cannot say. */
   readonly tokens: (jsonl: string) => number;
+  /** How many compactions the conversation holds, for a harness that announces none by a hook: each is read from the transcript, and 0 when it cannot say. */
+  readonly compactions: (jsonl: string) => number;
   /** What the agent did this turn, for the turn-end rules. */
   readonly turn: (jsonl: string, root: string) => TurnAction[];
   /** The brief a session was started with, whole: what a category recognises a generic spawn by. */
   readonly brief: (jsonl: string) => string;
-  /** The agent the session itself runs as (`--agent`, or its setting), read from the parent's transcript; null when it runs as none. */
-  readonly sessionAgent: (jsonl: string) => string | null;
   /**
    * The store as it stands for a working directory. A missing folder is a fact, not an error. A `dir` names
    * a copy kept elsewhere, laid out as the harness lays out its own, and is read in place of the harness's folder.
@@ -290,12 +291,35 @@ export interface Harness {
   readonly events: readonly string[];
   /** The moments it delivers. */
   readonly delivers: Delivered;
-  /** Is this payload this harness's? Two harnesses call the same `flow hook <event>`, so the payload says which one did. */
+  /** Is this payload this harness's? Every harness calls the same `flow hook <event>`, so the payload says which one did. */
   readonly claims: (payload: HookPayload) => boolean;
+  /**
+   * The payload as the shared run reads it. Claude Code and Codex send the shape `HookPayload` names, and
+   * return it as it is; a harness that names the fields otherwise says here what each one is.
+   */
+  readonly read: (payload: HookPayload) => HookPayload;
+  /** What the run answered (the guardrails that refused, the breadcrumbs shown), in the harness's own words. Claude Code and Codex: exit 2 and standard error to refuse, a decision object to add context. */
+  readonly reply: (hook: HookEvent, answer: Answer) => HookResult;
+  /**
+   * Does the harness's `Stop` payload say a hook already held the turn open (`stop_hook_active`)? When it does not,
+   * flow remembers that it held one, and lets the next hand-back through.
+   */
+  readonly saysHeld: boolean;
+  /**
+   * The hook at which this harness's agent reads a breadcrumb that follows a tool call, or null when it reads it with the call's own
+   * hook (Claude Code and Codex). A harness that names one has the breadcrumbs of its tool-call hooks kept until that hook runs.
+   */
+  readonly showsAt: HookEvent | null;
+  /**
+   * The agent the session itself was started as (`--agent`, or its setting), or null when it runs as none. Asked once per hook run.
+   * `parentTranscript` reads the session's own transcript as the payload names it, for a harness that records the agent there (Claude Code);
+   * a harness that learns it elsewhere (`agy`, from its ancestors' command lines) never calls it, and Codex has no `--agent`.
+   */
+  readonly startedAs: (parentTranscript: () => string | null) => string | null;
   /** The repo a hook stands in, from the folder the harness ran it in. */
   readonly projectRoot: (cwd: string) => string;
-  /** How `flow init` finds the harness in a repo: its folder there, and its program on the `PATH`. */
-  readonly detect: { readonly folder: string; readonly program: string };
+  /** How `flow init` finds the harness in a repo: what it leaves there, as the prompt names it (a folder ends in `/`), and its program on the `PATH`. */
+  readonly detect: { readonly marker: string; readonly program: string };
   /** What a person must do in the harness before it runs flow's hooks, or null when nothing. `flow init` warns of it. */
   readonly trustNote: string | null;
   /** What `flow status` says beside a registered harness none of whose hooks has run: the likely reason, or null when there is none to give. */
