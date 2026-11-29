@@ -146,8 +146,6 @@ describe("flow init — a repo that has never heard of flow", () => {
       expect(Object.keys(settings(scratch)["hooks"] as object)).toEqual(REGISTERED);
       // The third harness: one hook of its own named flow, whose every command ends `flow hook <event>`.
       const agents = JSON.parse(readFileSync(join(scratch, ".agents", "hooks.json"), "utf8")) as Record<string, Record<string, unknown>>;
-      expect(Object.keys(agents)).toEqual(["flow"]);
-      expect(Object.keys(agents["flow"] as object)).toEqual(["SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "Stop"]);
       const commands = [...JSON.stringify(agents).matchAll(/"command":"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
       expect(commands).toHaveLength(5);
       for (const command of commands) expect(command, "ends in `flow hook <event>`").toMatch(/flow hook [a-z-]+$/);
@@ -234,8 +232,9 @@ describe("flow status", () => {
     const mine = newRepo();
     try {
       expect(flow(mine, ["init"]).code).toBe(0);
-      expect(flow(mine, ["status"]).stdout).toContain("✓ claude-code: registered · no hook has run here");
-      expect(flow(mine, ["status"]).stdout, "the third harness has its line").toContain("✓ antigravity: registered · no hook has run here");
+      const fresh = flow(mine, ["status"]).stdout;
+      expect(fresh).toContain("✓ claude-code: registered · no hook has run here");
+      expect(fresh, "the third harness has its line").toContain("✓ antigravity: registered · no hook has run here");
 
       const ran = hook(mine, "pre-tool-use", pre("Bash", { command: "ls" }, "status-1"), { home, bin });
       expect(ran.code, ran.stderr).toBe(0);

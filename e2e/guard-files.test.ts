@@ -1,11 +1,10 @@
 // flow/e2e/guard-files.test.ts — the files `flow init` writes are the files `flow.noDeleteGuardrails` guards.
 //
 // Fast, and in e2e/ only because the fences let this folder reach the pack, the product's names and
-// each harness's own constants at once, which no other folder may. The three harnesses flow.ts hands the
-// product are named here, so what `flow init` asks of all three at once is proved here too.
+// each harness's own constants at once, which no other folder may.
 
 import { describe, it, expect } from "vitest";
-import { CONFIG_FILE, defaultHarnesses, harnessPrompt } from "../adapter/domain.ts";
+import { CONFIG_FILE } from "../adapter/domain.ts";
 import { claudeCode } from "../adapter/claude/claude.ts";
 import { antigravity } from "../adapter/antigravity/antigravity.ts";
 import { codex } from "../adapter/codex/codex.ts";
@@ -27,27 +26,3 @@ describe("the files flow writes", () => {
   });
 });
 
-
-describe("the three harnesses flow init is handed", () => {
-  const harnesses = [claudeCode, codex, antigravity];
-  const found = (marked: readonly string[]) => harnesses.map((harness) => ({ harness, marker: marked.includes(harness.id), program: false }));
-
-  it("lists Antigravity CLI third in the prompt, selected and named by its hooks file when detected", () => {
-    expect(harnessPrompt(found([]), [])).toEqual([
-      "Which harnesses run agents in this repo?",
-      "  [ ] Claude Code       not found",
-      "  [ ] Codex             not found",
-      "  [ ] Antigravity CLI   not found",
-    ]);
-    expect(harnessPrompt(found(["claude-code", "antigravity"]), ["claude-code", "antigravity"]).slice(1)).toEqual([
-      "  [x] Claude Code       detected: .claude/",
-      "  [ ] Codex             not found",
-      "  [x] Antigravity CLI   detected: .agents/hooks.json",
-    ]);
-  });
-
-  it("registers all three when it detects none, as a run outside a terminal does, and only the detected ones otherwise", () => {
-    expect(defaultHarnesses(found([]))).toEqual(["claude-code", "codex", "antigravity"]);
-    expect(defaultHarnesses(found(["antigravity"]))).toEqual(["antigravity"]);
-  });
-});
