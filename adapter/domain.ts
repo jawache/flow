@@ -16,7 +16,7 @@
 // shell.ts for what every harness shares, product.ts for the verbs, archive.ts for `flow facts`.
 
 import { followSteps, GIT_VALUE_OPTS, gitCommand, inScope, isBreadcrumbMoment, isGuardrailMoment, isOption, parseCommandLine, parseShellSteps, programName, resolveFrom, stepCommands, type BreadcrumbMoment, type Ctx, type EntrySpec, type ExecResult, type GuardrailMoment, type LoadedEntry, type LoadResult, type Moment, type Refusal, type SessionFacts, type Settings, type ShellCommand, type ShellStart, type ShellStep, type TurnAction } from "../language/domain.ts";
-import { brief, covers, FLOW_DIR, fires, formatBlock, insideRepo, momentsView, namedAgent, universe, watching, type AgentOf, type Block, type Cause, type Bound, type Marks, type Metrics, type Notice, type MomentsView, type Row, type TerrainNode, type Tree } from "../engine/domain.ts";
+import { brief, covers, FLOW_DIR, fires, formatBlock, insideRepo, momentsView, namedAgent, universe, watching, type AgentOf, type Block, type Bound, type Deferred, type Marks, type Metrics, type Notice, type MomentsView, type Row, type TerrainNode, type Tree } from "../engine/domain.ts";
 import { gitCommands, missingGrammarText, quoteArg } from "../checks/domain.ts";
 import type {
   Delivered,
@@ -3573,12 +3573,13 @@ export function holdsForBrief(entries: readonly LoadedEntry[]): boolean {
 }
 
 /**
- * How many compactions this hook announces: a session start that says it follows one, or a harness's model request,
- * where the transcript holds more than flow has seen.
+ * The compactions this hook announces (`fresh`): a session start that says it follows one, or a harness's model request, where the
+ * transcript holds more than `stored`, the count flow has already kept. `stored` is the count to keep from now on.
  */
-export function compactionsAt(hook: HookEvent, payload: HookPayload, seen: number, total: number): number {
-  if (hook === "session-start") return payload.source === "compact" ? 1 : 0;
-  return hook === "pre-invocation" ? Math.max(0, total - seen) : 0;
+export function compactionsAt(hook: HookEvent, payload: HookPayload, stored: number, inTranscript: number): { readonly fresh: number; readonly stored: number } {
+  if (hook === "session-start") return { fresh: payload.source === "compact" ? 1 : 0, stored };
+  if (hook !== "pre-invocation") return { fresh: 0, stored };
+  return { fresh: Math.max(0, inTranscript - stored), stored: Math.max(stored, inTranscript) };
 }
 
 /**
@@ -3908,14 +3909,8 @@ export function withShellChanges(actions: readonly TurnAction[], changes: readon
   return actions.flatMap((action, i) => [...(before.get(i) ?? []).map((path): TurnAction => ({ did: "edit", path })), action]);
 }
 
-/** A note with its prose resolved: a `file:` breadcrumb is read by the shell, never here. */
-export interface Shown {
-  readonly entry: string | null;
-  readonly cause: Cause;
-  /** The moment that showed it; the header names it. Absent on the load error. */
-  readonly moment?: BreadcrumbMoment | undefined;
-  readonly body: string;
-}
+/** A note with its prose resolved: a `file:` breadcrumb is read by the shell, never here. The moment that showed it is absent on the load error. */
+export type Shown = Deferred;
 
 /** Everything one payload produced, ready to become something the host understands. */
 export interface Answer {

@@ -335,7 +335,16 @@ async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root
     // A tool other than Bash is first seen after it ran, so that is where the agent is told.
     // TURN-END IS TOLD RATHER THAN HELD. `whileBroken` says why; `runHook` writes it, because a note
     // on the hand-back rails would keep the agent working, and a reply speaks only what the host reads.
-    return whileBroken(toEvent(hook, payload, eventWorld(root, session)), sentence, opensCall(hook, tool));
+    const told = whileBroken(toEvent(hook, payload, eventWorld(root, session)), sentence, opensCall(hook, tool));
+    // A harness that reads what a tool call decided at a later hook is told the load error there too, once for each call (`queue`).
+    if (harness.showsAt === null) return told;
+    let shown: readonly Shown[] = told.shown;
+    updateState(root, session.id, session.who.agent, (state) => {
+      const queued = queue({ hook, showsAt: harness.showsAt, waiting: state.pending ?? [], decided: told.shown });
+      shown = queued.shown;
+      return { ...state, pending: queued.waiting.length === 0 ? undefined : queued.waiting };
+    });
+    return { ...told, shown };
   };
   if (regime.kind === "broken") return outage(regime.message);
 
@@ -365,9 +374,9 @@ async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root
   // into this same file.
   const stored = loadState(root, session.id, session.who.agent);
   // A COMPACTION A HARNESS ANNOUNCES BY NO HOOK is read from the transcript, at the hook before its next model request, once for each.
-  const seen = hook === "pre-invocation" && !off ? harness.transcripts.compactions(session.transcript() ?? "") : 0;
-  const compactions = compactionsAt(hook, payload, stored.compactions ?? 0, seen);
-  const events = toEvent(hook, payload, eventWorld(root, session, stored.heldForBrief === true, stored.turnHeld === true, compactions > 0));
+  const inTranscript = hook === "pre-invocation" && !off ? harness.transcripts.compactions(session.transcript() ?? "") : 0;
+  const compactions = compactionsAt(hook, payload, stored.compactions ?? 0, inTranscript);
+  const events = toEvent(hook, payload, eventWorld(root, session, stored.heldForBrief === true, stored.turnHeld === true, compactions.fresh > 0));
   const rows: Row[] = [];
 
   // The flight recorder goes FIRST, so the tool row precedes the guardrail rows about the same call
@@ -381,7 +390,7 @@ async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root
 
   const steps: RecordedStep[] = [];
 
-  const answer = await judge({ events, compactions, seen, session, load, settings: config.settings, identity, briefPending, off, hook, payload, rows, steps: taping ? steps : null, looked });
+  const answer = await judge({ events, compactions, session, load, settings: config.settings, identity, briefPending, off, hook, payload, rows, steps: taping ? steps : null, looked });
   if (!off) appendRows({ root, session: session.id, harness: harness.id, branch: session.branch, who: session.who }, rows);
   if (taping) appendSteps(root, session.id, steps);
   return answer;
@@ -390,9 +399,8 @@ async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root
 /** The middle of the run: every event through the engine, and the rows that record what happened. */
 async function judge(args: {
   readonly events: readonly AdapterEvent[];
-  /** How many compactions this hook announces (`compactionsAt`), and how many the transcript holds when it was read. */
-  readonly compactions: number;
-  readonly seen: number;
+  /** The compactions this hook announces, and the count to keep (`compactionsAt`). */
+  readonly compactions: { readonly fresh: number; readonly stored: number };
   readonly session: Session;
   readonly load: LoadResult;
   readonly settings: Settings;
@@ -408,7 +416,7 @@ async function judge(args: {
   /** What git lists as changed in each working folder now, taken before the call's events were read. */
   readonly looked: ReadonlyMap<string, Tree>;
 }): Promise<Answer> {
-  const { events, compactions, seen, session, load, settings, identity, briefPending, off, hook, payload, rows, steps, looked } = args;
+  const { events, compactions, session, load, settings, identity, briefPending, off, hook, payload, rows, steps, looked } = args;
   const blocked: Refused[] = [];
   const shown: Shown[] = [];
   const world = realWorld(session.root);
@@ -419,8 +427,8 @@ async function judge(args: {
   // "compact"`), which is why flow registers no compaction hook of its own — a second registration
   // on one moment is the duplicate the hook grammar exists to prevent. A harness with no such announcement has it read
   // from the transcript instead (`compactionsAt`).
-  const compacted = compactions > 0;
-  if (!off) for (let each = 0; each < compactions; each++) rows.push({ kind: "compaction" });
+  const compacted = compactions.fresh > 0;
+  if (!off) for (let each = 0; each < compactions.fresh; each++) rows.push({ kind: "compaction" });
   if (compacted) steps?.push({ rail: "compaction" });
 
   for (const event of events) {
@@ -563,7 +571,7 @@ async function judge(args: {
     // A HARNESS THAT READS THE BREADCRUMBS OF A TOOL CALL AT A LATER HOOK has them kept here until that hook runs (`queue`).
     const queued = queue({ hook, showsAt: session.harness.showsAt, waiting: state.pending ?? [], decided: shown });
     shown.splice(0, shown.length, ...queued.shown);
-    return { ...state, marks, trees: looked.size === 0 ? state.trees : { ...state.trees, ...Object.fromEntries(looked) }, heldForBrief: held ? true : undefined, pending: queued.waiting.length === 0 ? undefined : queued.waiting, compactions: seen > (state.compactions ?? 0) ? seen : state.compactions, ...(keepsHeld ? { turnHeld: blocked.length > 0 || shown.length > 0 ? (true as const) : undefined } : {}) };
+    return { ...state, marks, trees: looked.size === 0 ? state.trees : { ...state.trees, ...Object.fromEntries(looked) }, heldForBrief: held ? true : undefined, pending: queued.waiting.length === 0 ? undefined : queued.waiting, compactions: compactions.stored > 0 ? compactions.stored : state.compactions, ...(keepsHeld ? { turnHeld: blocked.length > 0 || shown.length > 0 ? (true as const) : undefined } : {}) };
   });
   return { refused: blocked, shown };
 }

@@ -106,8 +106,8 @@ export const hooksFile: Pick<Registering, "registrations" | "hooks" | "registere
 /** Antigravity CLI's shell tool. The shared run knows a shell command by the name `Bash`. */
 const SHELL_TOOL = "run_command";
 
-/** The tools that change a file, each naming it in `Path`. */
-const EDIT_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_file"]);
+/** The tool that changes a file, naming it in `Path`. */
+const EDIT_TOOLS: ReadonlySet<string> = new Set(["write_file"]);
 
 /**
  * A payload as the shared hook run reads it: the conversation, the transcript and the tool call, named as the

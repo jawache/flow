@@ -159,4 +159,17 @@ export default defineConfig([pack(demo)]);
       expect(JSON.parse(held.stdout)).toMatchObject({ decision: "continue", reason: expect.stringContaining("It ran.") });
     });
   });
+
+  it("shows the load error before the next model request, once for each tool call, while the config will not load", async () => {
+    await withRepo(async (repo, transcript) => {
+      copyFileSync(fixtures("agy-transcript.jsonl"), transcript);
+      writeFileSync(join(repo, "flow.config.ts"), "export default {{{\n");
+      const ran = await runHook(antigravity, "pre-tool-use", sent(repo, transcript, "PreToolUse", shell("echo hi")), repo);
+      expect(said(ran.stdout), "not with the call's own hook").toBe("");
+      expect(said((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout)).toContain("flow is OFF");
+      expect((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout, "once").toBe("");
+      await runHook(antigravity, "post-tool-use", sent(repo, transcript, "PostToolUse", write(join(repo, "src/a.ts"))), repo);
+      expect(said((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout), "again for the next call").toContain("flow is OFF");
+    });
+  });
 });

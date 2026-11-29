@@ -205,11 +205,10 @@ const ran = readFileSync(new URL("../../__fixtures__/agy-transcript.jsonl", impo
 const compacted = readFileSync(new URL("../../__fixtures__/agy-compaction.jsonl", import.meta.url), "utf8");
 
 describe("the file a call changed", () => {
-  it("is the `Path` of a write or an edit, which the run reads as `file_path`, and nothing for any other tool", () => {
+  it("is the `Path` of a write, which the run reads as `file_path`, and nothing for any other tool", () => {
     const wrote = readPayload({ conversationId: "c1", toolCall: { name: "write_file", args: { Path: "/repo/touched.txt", Content: "x" } } });
     expect(wrote.tool_name).toBe("write_file");
     expect(editedFile(wrote)).toBe("/repo/touched.txt");
-    expect(editedFile(readPayload({ conversationId: "c1", toolCall: { name: "edit_file", args: { Path: "/repo/a.ts" } } }))).toBe("/repo/a.ts");
     expect(editedFile(readPayload(readFile as HookPayload))).toBeNull();
     expect(editedFile(readPayload(ranCommand as HookPayload))).toBeNull();
   });
