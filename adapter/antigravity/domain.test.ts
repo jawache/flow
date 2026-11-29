@@ -8,14 +8,17 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import type { HookPayload } from "../harness.ts";
-import { refused, type Answer } from "../domain.ts";
-import { HOST_SURFACE, REPO_HOOKS, claimsPayload, compactionsIn, editedFile, hookCommand, hooksFile, readPayload, replyOf, tokensFromTranscript, turnActions } from "./domain.ts";
+import { refused, sessionFactsFrom, type Answer } from "../domain.ts";
+import { spawnedAs } from "../../index.ts";
+import { HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hookCommand, hooksFile, readPayload, replyOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, turnActions } from "./domain.ts";
 
 /** Payloads `agy` 1.5.19 gave a hook in the probe of flow-38: a `SessionStart`, a `PreToolUse` of `run_command` and of `read_file`, and the two `Stop`s around a held turn. */
 const [started, ranCommand, readFile, firstStop, secondStop] = readFileSync(new URL("../../__fixtures__/agy-payloads.jsonl", import.meta.url), "utf8")
   .trim()
   .split("\n")
   .map((line) => JSON.parse(line) as HookPayload);
+
+const subagentRecord = readFileSync(new URL("../../__fixtures__/agy-subagent-record.json", import.meta.url), "utf8");
 
 const { registrations, hooks: costs, registeredEvents, staleRegistrations, bareRegistrations, withRegistrations, withoutRegistrations } = hooksFile;
 
@@ -239,5 +242,81 @@ describe("the transcript", () => {
   it("starts the turn at the last prompt, so what ran before it is not this turn's", () => {
     const earlier = `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"old"}}]}\n{"type":"USER_INPUT"}\n{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"new"}}]}\nnot json\n`;
     expect(turnActions(earlier)).toEqual([{ did: "run", command: "new" }]);
+  });
+});
+
+describe("who is acting", () => {
+  it("reads a subagent's parent and the type its parent started it as from the record `agy` wrote for it", () => {
+    expect(subagentOf(subagentRecord)).toEqual({ parent: "8b8a8a00-7391-403b-bdcb-42156f0ccaf7", type: "reviewer" });
+    expect(subagentOf(JSON.stringify({ parent: "p1" })), "a record with no type is a subagent of an unknown type").toEqual({ parent: "p1", type: null });
+  });
+
+  it("reads no subagent from a missing record, one that is not JSON or not an object, or one that names no parent", () => {
+    for (const raw of [null, "", "{not json", "[]", "7", "{}", JSON.stringify({ subagentDescriptor: { typeName: "reviewer" } })]) expect(subagentOf(raw), String(raw)).toBeNull();
+  });
+
+  it("finds a record in the folder of the conversation that spawned the subagent, under the folder above the payload's own", () => {
+    const own = { conversationId: "sub", artifactDirectoryPath: "/home/me/.gemini/antigravity-cli/brain/sub" } as HookPayload;
+    expect(brainOf(own)).toBe("/home/me/.gemini/antigravity-cli/brain");
+    expect(brainOf({ conversationId: "sub" })).toBeNull();
+    expect(subagentRecordPath("/brain", "parent", "sub")).toBe("/brain/parent/.system_generated/subagents/sub.json");
+  });
+
+  it("puts a subagent's calls in its parent's session, as the agent its own conversation id names, with its type", () => {
+    const read = readPayload({ ...ranCommand, conversationId: "sub" }, { parent: "p1", type: "reviewer" });
+    expect(read).toMatchObject({ session_id: "p1", agent_id: "sub", agent_type: "reviewer", tool_name: "Bash" });
+    expect(readPayload({ conversationId: "sub" }, { parent: "p1", type: null })).toMatchObject({ session_id: "p1", agent_id: "sub" });
+    expect(readPayload({ conversationId: "sub" }, { parent: "p1", type: null }), "no type to send").not.toHaveProperty("agent_type");
+    const session = readPayload({ ...ranCommand, conversationId: "c1" });
+    expect(session).toMatchObject({ session_id: "c1" });
+    expect(session, "a session is no agent in one").not.toHaveProperty("agent_id");
+  });
+
+  it("reads the name after `--agent`, in both shapes, from the nearest ancestor that is `agy`", () => {
+    expect(startedAs(["agy --agent builder --model m"])).toBe("builder");
+    expect(startedAs(["/usr/local/bin/agy --model m --agent=builder -p do it"])).toBe("builder");
+    expect(startedAs(["sh -c exec node flow hook stop", "agy --agent leader", "zsh --agent other"])).toBe("leader");
+  });
+
+  it("has no type for a session started with no `--agent`, or with none named, or not by `agy`", () => {
+    expect(startedAs([])).toBeNull();
+    expect(startedAs(["agy --model m -p hello"])).toBeNull();
+    expect(startedAs(["agy --agent"])).toBeNull();
+    expect(startedAs(["agy --agent="])).toBeNull();
+    expect(startedAs(["claude --agent builder"])).toBeNull();
+  });
+});
+
+describe("the facts of the agent acting", () => {
+  const builder = spawnedAs({ types: ["builder"] });
+  const reviewer = spawnedAs({ types: ["reviewer"] });
+  const factsOf = (payload: HookPayload, sessionType: string | null = null): ReturnType<typeof sessionFactsFrom> => sessionFactsFrom({ payload: readPayload(payload, null), head: "", sessionType });
+
+  it("is a subagent of the type `agy` recorded for it, which a category bound to that type matches", () => {
+    const facts = sessionFactsFrom({ payload: readPayload({ conversationId: "sub" }, { parent: "p1", type: "reviewer" }), head: "" });
+    expect(facts).toMatchObject({ subagent: true, agentType: "reviewer" });
+    expect(reviewer(facts)).toBe(true);
+    expect(builder(facts)).toBe(false);
+  });
+
+  it("is a subagent of no type when its record names none, so no category bound to a type matches it", () => {
+    const facts = sessionFactsFrom({ payload: readPayload({ conversationId: "sub" }, { parent: "p1", type: null }), head: "" });
+    expect(facts.subagent).toBe(true);
+    expect(facts.agentType).toBeUndefined();
+    expect([builder(facts), reviewer(facts)]).toEqual([false, false]);
+  });
+
+  it("is a session of the type it was started as, which is no subagent, and of none when started with no `--agent`", () => {
+    const named = factsOf({ conversationId: "c1" }, "builder");
+    expect(named).toMatchObject({ subagent: false, agentType: "builder" });
+    expect(builder(named)).toBe(true);
+    const plain = factsOf({ conversationId: "c1" });
+    expect(plain.agentType).toBeUndefined();
+    expect(spawnedAs({ parent: true })(plain)).toBe(true);
+  });
+
+  it("gives a subagent its own type, never the type its parent session was started as", () => {
+    const facts = sessionFactsFrom({ payload: readPayload({ conversationId: "sub" }, { parent: "p1", type: "reviewer" }), head: "", sessionType: "builder" });
+    expect(facts.agentType).toBe("reviewer");
   });
 });

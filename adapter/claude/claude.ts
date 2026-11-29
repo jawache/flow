@@ -52,6 +52,7 @@ export const claudeCode: Harness = {
   reply: toResult,
   saysHeld: true,
   showsAt: null,
+  sessionType: () => null,
   projectRoot,
   machineSettingsPath,
   editedFile,

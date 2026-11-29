@@ -4084,12 +4084,14 @@ export function readFault(hook: HookEvent, why: "unreadable" | "unparseable", de
  *
  * `head` is the brief at the top of this agent's own transcript, a subagent's included: the harness reads it.
  */
-export function sessionFactsFrom(args: { readonly payload: HookPayload; readonly head: string }): SessionFacts {
+export function sessionFactsFrom(args: { readonly payload: HookPayload; readonly head: string; readonly sessionType?: string | null }): SessionFacts {
   const { agent, agentType } = agentOf(args.payload);
+  // A session has a type only when its harness knows one (`Harness.sessionType`): never for a subagent, whose type is its own.
+  const type = agent === "main" && typeof args.sessionType === "string" && args.sessionType !== "" ? args.sessionType : agentType;
   return {
     head: args.head,
     subagent: agent !== "main",
-    ...(agentType === undefined ? {} : { agentType }),
+    ...(type === undefined ? {} : { agentType: type }),
   };
 }
 

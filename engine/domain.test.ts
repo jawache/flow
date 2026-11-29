@@ -1216,6 +1216,9 @@ describe("a session × agent's own state", () => {
     expect(readState(JSON.stringify({ marks: {}, pending: [waiting, { entry: null, cause: "fault", body: "Off." }], compactions: 2 }))).toEqual({ marks: {}, pending: [waiting, { entry: null, cause: "fault", body: "Off." }], compactions: 2 });
     expect(readState(JSON.stringify({ marks: {}, pending: [{ cause: "first" }, { cause: "nope", body: "x" }, 7], compactions: "2" }))).toEqual({ marks: {} });
     expect(readState('{"marks":{},"compactions":0}')).toEqual({ marks: {} });
+    expect(readState('{"marks":{},"sessionType":"builder"}')).toEqual({ marks: {}, sessionType: "builder" });
+    expect(readState('{"marks":{},"sessionType":""}')).toEqual({ marks: {} });
+    expect(readState('{"marks":{},"sessionType":7}')).toEqual({ marks: {} });
   });
 });
 

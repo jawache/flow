@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { readRows } from "../../engine/state.ts";
 import { runHook } from "../hook.ts";
 import type { HookPayload } from "../harness.ts";
+import type { Harness } from "../harness.ts";
 import { antigravity } from "./antigravity.ts";
 
 describe("Antigravity CLI as a harness", () => {
@@ -170,6 +171,75 @@ export default defineConfig([pack(demo)]);
       expect((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout, "once").toBe("");
       await runHook(antigravity, "post-tool-use", sent(repo, transcript, "PostToolUse", write(join(repo, "src/a.ts"))), repo);
       expect(said((await runHook(antigravity, "pre-invocation", sent(repo, transcript, "PreInvocation"), repo)).stdout), "again for the next call").toContain("flow is OFF");
+    });
+  });
+});
+
+describe("who is acting, under `agy`", () => {
+  const config = `import { breadcrumb, defineCategory, defineConfig, definePack, pack, session, spawnedAs, turnEnd } from ${JSON.stringify(new URL("../../index.ts", import.meta.url).pathname)};
+const builder = defineCategory("builder", spawnedAs({ types: ["builder"] }));
+const reviewer = defineCategory("reviewer", spawnedAs({ types: ["reviewer"] }));
+const demo = definePack("demo", {
+  forBuilder: breadcrumb().at(session).for(builder).text("For the builder."),
+  bye: breadcrumb().at(turnEnd).for(builder).text("Builder, sign off."),
+  forReviewer: breadcrumb().at(session).for(reviewer).text("For the reviewer."),
+});
+export default defineConfig([pack(demo)]);
+`;
+  const said = (stdout: string): string => (stdout === "" ? "" : JSON.parse(stdout).injectSteps?.[0]?.systemMessage?.systemMessage ?? "");
+  const withRepo = async (body: (repo: string, brain: string) => Promise<void>): Promise<void> => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "flow-agy-")));
+    const brain = join(repo, ".brain");
+    try {
+      writeFileSync(join(repo, "flow.config.ts"), config);
+      mkdirSync(join(brain, "parent", ".system_generated", "subagents"), { recursive: true });
+      mkdirSync(join(brain, "other"), { recursive: true });
+      await body(repo, brain);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  };
+  const record = (brain: string, sub: string, type: string): void => { writeFileSync(join(brain, "parent", ".system_generated", "subagents", `${sub}.json`), JSON.stringify({ parent: "parent", conversationId: sub, subagentDescriptor: { typeName: type } })); };
+  const sent = (repo: string, brain: string, conversation: string, event: string): HookPayload => ({ conversationId: conversation, hookEventName: event, cwd: repo, artifactDirectoryPath: join(brain, conversation), transcriptPath: join(brain, conversation, "t.jsonl") });
+  const startedAs = (type: string | null): Harness => ({ ...antigravity, sessionType: () => type });
+
+  it("shows each type's breadcrumb to that agent only, a subagent's by the record and the session's by its `--agent`", async () => {
+    await withRepo(async (repo, brain) => {
+      record(brain, "sub-r", "reviewer");
+      record(brain, "sub-b", "builder");
+      const session = said((await runHook(startedAs("builder"), "session-start", sent(repo, brain, "parent", "SessionStart"), repo)).stdout);
+      expect(session).toContain("For the builder.");
+      expect(session).not.toContain("For the reviewer.");
+      const reviewed = said((await runHook(startedAs("builder"), "session-start", sent(repo, brain, "sub-r", "SessionStart"), repo)).stdout);
+      expect(reviewed).toContain("For the reviewer.");
+      expect(reviewed).not.toContain("For the builder.");
+      const built = said((await runHook(startedAs("builder"), "session-start", sent(repo, brain, "sub-b", "SessionStart"), repo)).stdout);
+      expect(built).toContain("For the builder.");
+      expect(built).not.toContain("For the reviewer.");
+    });
+  });
+
+  it("writes a subagent's rows in its parent's session log, with its conversation id as `agent` and its type as `agentType`", async () => {
+    await withRepo(async (repo, brain) => {
+      record(brain, "sub-r", "reviewer");
+      await runHook(startedAs("builder"), "session-start", sent(repo, brain, "parent", "SessionStart"), repo);
+      await runHook(startedAs(null), "session-start", sent(repo, brain, "sub-r", "SessionStart"), repo);
+      const [meta, ...rows] = readRows(repo, "parent");
+      expect(meta).toMatchObject({ kind: "meta", session: "parent" });
+      expect(rows.filter((row) => row["agent"] === "sub-r").map((row) => row["agentType"])).toEqual(expect.arrayContaining(["reviewer"]));
+      expect(rows.filter((row) => row["agent"] === "sub-r").every((row) => row["agentType"] === "reviewer")).toBe(true);
+      expect(rows.filter((row) => row["agent"] === "main").length, "the session's rows stay its own").toBeGreaterThan(0);
+      expect(readRows(repo, "sub-r"), "no log of its own").toEqual([]);
+    });
+  });
+
+  it("asks for the session's type once, and keeps it for the session's later hooks", async () => {
+    await withRepo(async (repo, brain) => {
+      let asked = 0;
+      const once: Harness = { ...antigravity, sessionType: () => (++asked === 1 ? "builder" : null) };
+      expect(said((await runHook(once, "session-start", sent(repo, brain, "parent", "SessionStart"), repo)).stdout)).toContain("For the builder.");
+      expect(JSON.parse((await runHook(once, "stop", sent(repo, brain, "parent", "Stop"), repo)).stdout)).toMatchObject({ decision: "continue", reason: expect.stringContaining("Builder, sign off.") });
+      expect(asked, "the second hook did not ask").toBe(1);
     });
   });
 });

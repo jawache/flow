@@ -13,6 +13,7 @@
 // So the shared reading and writing of a hooks file (`hooksFileOf`, ../domain.ts) is told where the events are,
 // in the hook named for flow, and which of them hold a command alone.
 
+import { posix } from "node:path";
 import type { TurnAction } from "../../language/domain.ts";
 import { ALLOW, briefBlock, hookLine, hooksFileOf, refused, relativise, text, type Answer, type HookEvent, type HooksFileHook } from "../domain.ts";
 import type { HookPayload, HookResult, Registering } from "../harness.ts";
@@ -109,18 +110,81 @@ const SHELL_TOOL = "run_command";
 /** The tool that changes a file, naming it in `Path`. */
 const EDIT_TOOLS: ReadonlySet<string> = new Set(["write_file"]);
 
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+// WHO IS ACTING — no payload names the type of the agent; `agy` records it elsewhere
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+//
+// A subagent has a conversation id of its own, and `agy` writes a record of it in its PARENT's folder:
+// `brain/<parent>/.system_generated/subagents/<the subagent>.json`, with the type in `subagentDescriptor.typeName`.
+// A session has no record, and no type unless it was started with `agy --agent <name>`: the name is on that command line.
+
+/** A subagent, as `agy`'s record of it names it: the conversation that spawned it, and the type the parent started it as. */
+export interface Subagent {
+  readonly parent: string;
+  readonly type: string | null;
+}
+
+/** The folder that holds every conversation's folder, from a payload's own `artifactDirectoryPath`. Null when it names none. */
+export function brainOf(payload: HookPayload): string | null {
+  const own = text(payload["artifactDirectoryPath"]);
+  return own === "" ? null : posix.dirname(own.replace(/\\/g, "/"));
+}
+
+/** Where `agy` records a subagent: in the folder of the conversation that spawned it. */
+export function subagentRecordPath(brain: string, parent: string, conversation: string): string {
+  return posix.join(brain, parent, ".system_generated", "subagents", `${conversation}.json`);
+}
+
+/** `agy`'s record of a subagent, read; null when it is not one, whatever else is in the file. */
+export function subagentOf(raw: string | null): Subagent | null {
+  if (raw === null) return null;
+  let record: unknown;
+  try {
+    record = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!record || typeof record !== "object" || Array.isArray(record)) return null;
+  const held = record as Record<string, unknown>;
+  const parent = text(held["parent"]);
+  if (parent === "") return null;
+  const descriptor = held["subagentDescriptor"];
+  const type = descriptor && typeof descriptor === "object" && !Array.isArray(descriptor) ? text((descriptor as Record<string, unknown>)["typeName"]) : "";
+  return { parent, type: type === "" ? null : type };
+}
+
+/**
+ * The name after `--agent` on the command line `agy` was started with, in the command lines of the hook's ancestors, nearest first.
+ * Both `--agent <name>` and `--agent=<name>`. The first of them that is `agy` and names one decides.
+ */
+export function startedAs(commandLines: readonly string[]): string | null {
+  for (const line of commandLines) {
+    const words = line.trim().split(/\s+/);
+    if (posix.basename(words[0] ?? "") !== "agy") continue;
+    for (const [at, word] of words.entries()) {
+      const name = word === "--agent" ? (words[at + 1] ?? "") : word.startsWith("--agent=") ? word.slice("--agent=".length) : "";
+      if (name !== "") return name;
+    }
+  }
+  return null;
+}
+
 /**
  * A payload as the shared hook run reads it: the conversation, the transcript and the tool call, named as the
  * run names them. Everything Antigravity CLI sent stays beside them.
+ *
+ * A subagent's calls are its parent's session's: the session is the parent's conversation, and the subagent is
+ * the agent in it, by its own conversation id, with the type `agy` recorded for it.
  */
-export function readPayload(payload: HookPayload): HookPayload {
+export function readPayload(payload: HookPayload, subagent: Subagent | null = null): HookPayload {
   const call = payload["toolCall"];
   const held = call && typeof call === "object" && !Array.isArray(call) ? (call as Record<string, unknown>) : {};
   const args = held["args"] && typeof held["args"] === "object" && !Array.isArray(held["args"]) ? (held["args"] as Record<string, unknown>) : {};
   const name = text(held["name"]);
   return {
     ...payload,
-    session_id: text(payload["conversationId"]),
+    session_id: subagent === null ? text(payload["conversationId"]) : subagent.parent,
+    ...(subagent === null ? {} : { agent_id: text(payload["conversationId"]), ...(subagent.type === null ? {} : { agent_type: subagent.type }) }),
     transcript_path: text(payload["transcriptPath"]),
     ...(name === "" ? {} : { tool_name: name === SHELL_TOOL ? "Bash" : name, tool_input: name === SHELL_TOOL ? { ...args, command: text(args["CommandLine"]) } : EDIT_TOOLS.has(name) ? { ...args, file_path: text(args["Path"]) } : args }),
   };

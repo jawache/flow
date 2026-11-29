@@ -33,6 +33,7 @@ export const codex: Harness = {
   reply: toResult,
   saysHeld: true,
   showsAt: null,
+  sessionType: () => null,
   projectRoot,
   machineSettingsPath,
   // A Codex agent changes files through the shell: no tool call names one.

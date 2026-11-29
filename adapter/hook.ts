@@ -134,6 +134,8 @@ interface Session {
   readonly turn: () => readonly TurnAction[];
   /** The agent the session itself runs as, from the parent's transcript; null when it runs as none. */
   readonly sessionAgent: () => string | null;
+  /** The type the session itself was started as, when the harness knows one: read once for the session and kept in its state. Null for a subagent, which has its own. */
+  readonly sessionType: () => string | null;
 }
 
 /** Ask once, remember the answer. A hook is one short-lived process, so this lives and dies with it. */
@@ -181,6 +183,14 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
       const text = sent === "" ? null : readText(root, sent);
       return text === null ? null : transcripts.sessionAgent(text);
     }),
+    sessionType: once((): string | null => {
+      if (who.agent !== "main") return null;
+      const kept = loadState(root, id, who.agent).sessionType;
+      if (kept !== undefined) return kept;
+      const found = harness.sessionType(payload);
+      if (found !== null) updateState(root, id, who.agent, (state) => ({ ...state, sessionType: found }));
+      return found;
+    }),
   };
 }
 
@@ -202,7 +212,7 @@ function sessionOf(harness: Harness, payload: HookPayload, root: string): Sessio
 function identityOf(session: Session, payload: HookPayload, categories: readonly Category[], briefPending: boolean): Identity {
   if (categories.length === 0) return { wearing: [], faults: [], fresh: false };
   const transcript = session.transcript();
-  const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript) });
+  const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript), sessionType: session.sessionType() });
   return stickyIdentity(session.root, session.id, session.who.agent, facts, categories, !briefPending);
 }
 
