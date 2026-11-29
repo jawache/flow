@@ -24,7 +24,7 @@ What an agent can do at all, such as whether a reviewer may write files, is set 
 
 The function that recognises a category reads **evidence the harness wrote**. It never reads a claim the agent made about itself. The evidence is one of two things:
 
-- **The agent type.** The harness includes `agent_type` in the hook message for a subagent's calls. The agent cannot change that message. Antigravity CLI writes the type to a file of its own instead.
+- **The agent type.** The harness includes `agent_type` in the hook message for a subagent's calls. The agent cannot change that message. Antigravity CLI sends no type. A subagent's is in a record Antigravity CLI writes, and a session's is on the command line `agy` was started with.
 - **The brief.** The first message a spawned agent was given, read from that subagent's own transcript.
 
 The reason is that a rule resting on a claim rests on nothing. An agent that could say "I am the builder" and be believed could pass any rule bound to the builder.

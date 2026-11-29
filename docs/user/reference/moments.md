@@ -65,7 +65,7 @@ A `file-change` breadcrumb is shown after a tool call that changed a file under 
 - **What changed** is found by comparing git's list of changed paths before and after the call. Any tool counts: Edit, Write, a shell command, a script the command ran.
 - **A file git ignores** is not in git's list, so its change shows no breadcrumb.
 - **Another worktree of the same repo** is read too, when the call worked in it. The rules are those of the config in the folder the session started in.
-- **The breadcrumb is shown after the first change,** with the tool's result. The agent reads it before its next call.
+- **The breadcrumb is shown after the first change.** The agent reads it before its next call.
 
 ## The turn-end moment
 
@@ -83,7 +83,7 @@ A turn-end rule runs each time an agent hands back: the main session or a subage
 
 A breadcrumb is shown to an agent once. It is shown to the same agent again in two cases:
 
-- **After a compaction.** A compaction removes every breadcrumb's text from the agent's context. A `session` breadcrumb is shown again at once, as the compacted session starts. Every other breadcrumb is shown again the next time its moment happens.
+- **After a compaction.** A compaction removes every breadcrumb's text from the agent's context. A `session` breadcrumb is shown again at once. Every other breadcrumb is shown again the next time its moment happens.
 - **After the context grows by `driftTokens`** since the breadcrumb was last shown, 200,000 tokens by default. This applies to every breadcrumb except a `session` one. `driftTokens` is a [setting](./config.md#settings).
 
 A resume that keeps the session does not show a `session` breadcrumb again.

@@ -64,4 +64,4 @@ A commit names no agent. Its rows in the log, and any commit rule bound to who, 
 
 ---
 
-[Index](../index.md) · everything the parse follows: [the command parse](../reference/parse.md) · when each moment runs: [moments](../reference/moments.md) · what each harness passes: [Claude Code](../reference/claude-code.md) · [Codex](../reference/codex.md)
+[Index](../index.md) · everything the parse follows: [the command parse](../reference/parse.md) · when each moment runs: [moments](../reference/moments.md) · what each harness passes: [Claude Code](../reference/claude-code.md) · [Codex](../reference/codex.md) · [Antigravity CLI](../reference/antigravity.md)

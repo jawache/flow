@@ -41,7 +41,7 @@ Adjust the command, then retry.
 
 ## Get started
 
-flow needs Node 24 or later, npm and git, and Claude Code or Codex for the session rules. Install it in the repo you want guarded, from GitHub, at a release tag:
+flow needs Node 24 or later, npm and git, and Claude Code, Codex or Antigravity CLI for the session rules. Install it in the repo you want guarded, from GitHub, at a release tag:
 
 ```sh
 cd my-repo

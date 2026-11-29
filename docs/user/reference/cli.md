@@ -47,7 +47,7 @@ summary: "every `flow` command, what `flow init` writes and `flow uninstall` rem
 
 In a terminal, `flow init` is interactive.
 
-1. **It detects the harnesses.** A harness is detected by its folder in the repo, `.claude/`, `.codex/` or `.agents/`, or by its program on the `PATH`, `claude`, `codex` or `agy`.
+1. **It detects the harnesses.** A harness is detected by its folder or file in the repo, `.claude/`, `.codex/` or `.agents/hooks.json`, or by its program on the `PATH`, `claude`, `codex` or `agy`.
 2. **It prompts for the harnesses to register,** with each detected harness already selected:
 
    ```
