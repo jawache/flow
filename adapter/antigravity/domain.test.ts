@@ -157,10 +157,11 @@ describe("a payload as the shared run reads it", () => {
     expect(read["conversationId"]).toBe(ranCommand?.["conversationId"]);
   });
 
-  it("calls a tool that is not the shell by its own name, with its arguments", () => {
+  it("calls a tool that is not the shell by its own name, with its arguments and the file it names as `file_path`", () => {
     const read = readPayload(readFile as HookPayload);
+    const args = (readFile?.["toolCall"] as { args: { Path: string } }).args;
     expect(read.tool_name).toBe("read_file");
-    expect(read.tool_input).toEqual((readFile?.["toolCall"] as { args: unknown }).args);
+    expect(read.tool_input).toEqual({ ...args, file_path: args.Path });
   });
 
   it("names no tool at a start or a hand-back", () => {
@@ -206,12 +207,16 @@ describe("what the run answered, in Antigravity CLI's words", () => {
 /** Two transcripts `agy` 1.5.19 wrote in the probes: a conversation that ran two commands and wrote a file, and one that was compacted. */
 const ran = readFileSync(new URL("../../__fixtures__/agy-transcript.jsonl", import.meta.url), "utf8");
 const compacted = readFileSync(new URL("../../__fixtures__/agy-compaction.jsonl", import.meta.url), "utf8");
+/** The folder the probe ran in, which the paths in `ran` are under. */
+const repo = "/private/tmp/claude-501/-Users-asim-dev-jawache-flow-worktrees-flow-38-flow-guards-a-repo-under-antigravity-cli-through/93424276-14a8-4fb1-b8d1-1167b165eb8b/scratchpad/repo";
 
 describe("the file a call changed", () => {
   it("is the `Path` of a write, which the run reads as `file_path`, and nothing for any other tool", () => {
     const wrote = readPayload({ conversationId: "c1", toolCall: { name: "write_file", args: { Path: "/repo/touched.txt", Content: "x" } } });
     expect(wrote.tool_name).toBe("write_file");
     expect(editedFile(wrote)).toBe("/repo/touched.txt");
+    const edited = readPayload({ conversationId: "c1", toolCall: { name: "edit_file", args: { Path: "/repo/a.ts", Target: "old", Replacement: "new" } } });
+    expect(editedFile(edited)).toBe("/repo/a.ts");
     expect(editedFile(readPayload(readFile as HookPayload))).toBeNull();
     expect(editedFile(readPayload(ranCommand as HookPayload))).toBeNull();
   });
@@ -231,7 +236,7 @@ describe("the transcript", () => {
   });
 
   it("lists what the agent did since the last thing a person typed: each command it ran and each file it wrote, in order, and what it read is no action", () => {
-    expect(turnActions(ran, "/private/tmp/claude-501/-Users-asim-dev-jawache-flow-worktrees-flow-38-flow-guards-a-repo-under-antigravity-cli-through/93424276-14a8-4fb1-b8d1-1167b165eb8b/scratchpad/repo")).toEqual([
+    expect(turnActions(ran, repo)).toEqual([
       { did: "run", command: "echo forbidden" },
       { did: "run", command: "echo crashed" },
       { did: "edit", path: "touched.txt" },
@@ -335,8 +340,6 @@ describe("the walk up from a hook to `agy`", () => {
 });
 
 describe("what happened in a conversation, for `flow facts`", () => {
-  const repo = "/private/tmp/claude-501/-Users-asim-dev-jawache-flow-worktrees-flow-38-flow-guards-a-repo-under-antigravity-cli-through/93424276-14a8-4fb1-b8d1-1167b165eb8b/scratchpad/repo";
-
   it("reads what was typed out of the host's wrapper, then each call with the result that answered it, and marks a refused call failed", () => {
     const events = parseEvents(ran, repo);
     expect(events.map((event) => event.kind)).toEqual(["prompt", "use", "result", "use", "result", "use", "result", "use", "result"]);

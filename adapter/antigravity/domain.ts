@@ -104,11 +104,20 @@ export const hooksFile: Pick<Registering, "registrations" | "hooks" | "registere
 // THE PAYLOAD AND THE REPLY — Antigravity CLI's words for what the shared hook run reads and says
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
+/** What each of Antigravity CLI's tools does, in flow's words: the one list of its tool names. */
+const ACTIONS: Readonly<Record<string, ToolAction>> = { read_file: "read", write_file: "write", edit_file: "edit", run_command: "shell" };
+
 /** Antigravity CLI's shell tool. The shared run knows a shell command by the name `Bash`. */
 const SHELL_TOOL = "run_command";
 
-/** The tool that changes a file, naming it in `Path`. */
-const EDIT_TOOLS: ReadonlySet<string> = new Set(["write_file"]);
+/** The tools that change a file, each naming it in `Path`. */
+const EDIT_TOOLS: ReadonlySet<string> = new Set(Object.entries(ACTIONS).flatMap(([name, action]) => (action === "write" || action === "edit" ? [name] : [])));
+
+/** A call's arguments as the rest of flow reads them: a command as `command`, and the file a call names as `file_path`, as Claude Code's tools do. */
+function inputOf(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (name === SHELL_TOOL) return { ...args, command: text(args["CommandLine"]) };
+  return text(args["Path"]) === "" ? args : { ...args, file_path: text(args["Path"]) };
+}
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // WHO IS ACTING — no payload names the type of the agent; `agy` records it elsewhere
@@ -200,7 +209,7 @@ export function readPayload(payload: HookPayload, subagent: Subagent | null = nu
     session_id: subagent === null ? text(payload["conversationId"]) : subagent.parent,
     ...(subagent === null ? {} : { agent_id: text(payload["conversationId"]), ...(subagent.type === null ? {} : { agent_type: subagent.type }) }),
     transcript_path: text(payload["transcriptPath"]),
-    ...(name === "" ? {} : { tool_name: name === SHELL_TOOL ? "Bash" : name, tool_input: name === SHELL_TOOL ? { ...args, command: text(args["CommandLine"]) } : EDIT_TOOLS.has(name) ? { ...args, file_path: text(args["Path"]) } : args }),
+    ...(name === "" ? {} : { tool_name: name === SHELL_TOOL ? "Bash" : name, tool_input: inputOf(name, args) }),
   };
 }
 
@@ -259,10 +268,7 @@ function steps(jsonl: string): Step[] {
 
 /** How many tokens the context held at the last model request: its `input_tokens` and the `cache_read_tokens` beside them. 0 when no request is there. */
 export function tokensFromTranscript(jsonl: string): number {
-  const last = steps(jsonl).filter((step) => step.type === "PLANNER_RESPONSE" && typeof step.record["input_tokens"] === "number").at(-1);
-  if (last === undefined) return 0;
-  const cached = last.record["cache_read_tokens"];
-  return (last.record["input_tokens"] as number) + (typeof cached === "number" ? cached : 0);
+  return requestsOf(jsonl).at(-1)?.context ?? 0;
 }
 
 /** How many times the conversation was compacted: its `CHECKPOINT` steps. */
@@ -296,9 +302,6 @@ export function turnActions(jsonl: string, root = ""): TurnAction[] {
 // `transcript_full.jsonl` has what `transcript.jsonl` shortens: whole tool results, and arguments as the model wrote them. A model
 // request's tool calls are in its `PLANNER_RESPONSE` step. Each call's result is a later `GENERIC` step, in the order the calls were
 // made, with `status: "ERROR"` where the call failed or a hook refused it.
-
-/** What a tool call did, in flow's words. */
-const ACTIONS: Readonly<Record<string, ToolAction>> = { read_file: "read", write_file: "write", edit_file: "edit", run_command: "shell" };
 
 /** One thing in a conversation, before it is told as events: what a person typed, or a tool call and the result that answered it. */
 type Item =
@@ -365,10 +368,10 @@ export function parseEvents(jsonl: string, root = "", home?: string): Transcript
       continue;
     }
     const action = ACTIONS[item.name] ?? "other";
-    const command = text(item.args["CommandLine"]);
+    const input = inputOf(item.name, item.args);
+    const command = text(input["command"]);
     const where = { cwd: root, root, home };
     const reads = action === "shell" && root !== "" ? bashReads(parseShellSteps(command, where), where).reads : [];
-    const named = text(item.args["Path"]);
     out.push({
       line: item.line,
       kind: "use",
@@ -376,8 +379,8 @@ export function parseEvents(jsonl: string, root = "", home?: string): Transcript
       id: item.id,
       name: item.name,
       action,
-      input: action === "shell" ? { ...item.args, command } : named === "" ? item.args : { ...item.args, file_path: named },
-      path: relativise(named, root),
+      input,
+      path: relativise(text(input["file_path"]), root),
       ...(reads.length === 0 ? {} : { reads }),
     });
     if (item.result !== null) out.push({ line: item.result.line, kind: "result", id: item.id, content: item.result.content, failed: item.result.failed });
