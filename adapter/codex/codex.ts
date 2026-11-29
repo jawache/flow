@@ -8,7 +8,7 @@
 // it, and nothing else outside this folder imports it.
 
 import { join } from "node:path";
-import { DELIVERS } from "../domain.ts";
+import { DELIVERS, toResult } from "../domain.ts";
 import { projectRoot } from "../shell.ts";
 import type { Harness } from "../harness.ts";
 import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, briefHead, claimsPayload, hooksFile, ownTranscriptPath, parseEvents, requestsOf, spawnMeta, tokensFromTranscript, transcriptHead, turnActions } from "./domain.ts";
@@ -30,7 +30,7 @@ export const codex: Harness = {
   delivers: DELIVERS,
   claims: claimsPayload,
   read: (payload) => payload,
-  reply: (_hook, result) => result,
+  reply: toResult,
   saysHeld: true,
   projectRoot,
   machineSettingsPath,

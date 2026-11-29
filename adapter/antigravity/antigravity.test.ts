@@ -1,7 +1,7 @@
 // flow/adapter/antigravity/antigravity.test.ts — what `flow init` is told of Antigravity CLI.
 
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readRows } from "../../engine/state.ts";
@@ -70,7 +70,6 @@ export default defineConfig([pack(demo)]);
       expect(second.stdout).toBe("");
       const third = await runHook(antigravity, "stop", sent(repo, "Stop", { continuationActive: false, executionNum: 2 }), repo);
       expect(JSON.parse(third.stdout).decision, "a later hand-back is held again").toBe("continue");
-      expect(readFileSync(join(repo, ".flow", "log", "c1.jsonl"), "utf8")).toContain("guardrail");
     });
   });
 

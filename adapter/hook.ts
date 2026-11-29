@@ -24,7 +24,7 @@ import { basename, dirname, join, posix } from "node:path";
 import { type Category, refusalText, type LoadResult, type Settings, type TurnAction } from "../language/domain.ts";
 import { brief, categoriesIn, DELETED, guard, recorder, runRows, type AgentOf, type Identity, type Marks, type Notice, type Outcome, type RecordedStep, type Row, type SessionState, type Tree } from "../engine/domain.ts";
 import { appendRows, appendSteps, keepOutputs, isOff, isRecording, loadState, readRows, stickyIdentity, updateState, writeMarker } from "../engine/state.ts";
-import { agentOf, ALLOW, awaitsBrief, changeEvents, changeRow, commitRange, folderChanges, foldersToLook, hermeticEnv, holdsForBrief, holdsTurn, isHookEvent, namedChange, nothingBound, noticesThatCouldShow, outsideOf, opensCall, reachesAnotherWorktree, readFault, ridesRefusal, sessionFactsFrom, shellChangesOf, shellReadRows, statusPaths, toEvent, toResult, toolRow, whileBroken, withShellChanges, workedPaths, worktreeFolders, worktreesWorkedIn, type AdapterEvent, type Answer, type BriefAdapterEvent, type EventWorld, type HookEvent, type Refused, type Shown } from "./domain.ts";
+import { agentOf, ALLOW, awaitsBrief, changeEvents, changeRow, commitRange, folderChanges, foldersToLook, hermeticEnv, holdsForBrief, isHookEvent, namedChange, nothingBound, noticesThatCouldShow, outsideOf, opensCall, reachesAnotherWorktree, readFault, ridesRefusal, sessionFactsFrom, shellChangesOf, shellReadRows, statusPaths, toEvent, toolRow, whileBroken, withShellChanges, workedPaths, worktreeFolders, worktreesWorkedIn, type AdapterEvent, type Answer, type BriefAdapterEvent, type EventWorld, type HookEvent, type Refused, type Shown } from "./domain.ts";
 import type { Harness, HookPayload, HookResult } from "./harness.ts";
 import { currentBranch, loadRegime, readText, realWorld } from "./shell.ts";
 
@@ -280,7 +280,7 @@ function lookAt(folders: readonly string[]): Map<string, Tree> {
 }
 
 /** The world a payload is read against — disk, and the turn, asked only if the moment needs them. */
-function eventWorld(root: string, session: Session, heldForBrief?: boolean): EventWorld {
+function eventWorld(root: string, session: Session, heldForBrief?: boolean, turnHeld?: boolean): EventWorld {
   return {
     root,
     read: (path: string) => readText(root, path),
@@ -288,6 +288,7 @@ function eventWorld(root: string, session: Session, heldForBrief?: boolean): Eve
     sessionAgent: session.sessionAgent,
     home: homedir(),
     heldForBrief,
+    turnHeld,
   };
 }
 
@@ -301,23 +302,22 @@ function eventWorld(root: string, session: Session, heldForBrief?: boolean): Eve
  * with small differences nobody had chosen.
  */
 export async function runHook(harness: Harness, hook: HookEvent, sent: HookPayload, root: string): Promise<HookResult> {
-  const payload = harness.read(sent);
-  const handsBack = hook === "stop" || hook === "subagent-stop";
-  const who = agentOf(payload).agent;
-  const id = typeof payload.session_id === "string" && payload.session_id !== "" ? payload.session_id : "unknown";
-  // A harness whose payload does not say a hook held the turn open is told so by what flow kept: a turn it held is let through.
-  const remembers = handsBack && !harness.saysHeld && id !== "unknown";
-  const wasHeld = remembers && loadState(root, id, who).turnHeld === true;
-  const result = await run(harness, hook, wasHeld ? { ...payload, stop_hook_active: true } : payload, root);
-  const held = remembers && holdsTurn(result);
-  if (remembers && held !== wasHeld) updateState(root, id, who, (state) => ({ ...state, turnHeld: held ? true : undefined }));
-  return harness.reply(hook, result);
+  const answer = await run(harness, hook, harness.read(sent), root);
+  const result = harness.reply(hook, answer);
+  // TURN-END IS TOLD RATHER THAN HELD: see `outage`. Exit 0, and the sentence goes where a human and the log see it.
+  return answer.told === null || answer.told === undefined ? result : { ...result, stderr: `${answer.told}\n` };
 }
 
-/** One payload, in the shared run's words, judged. `runHook` is this, and what a harness's own dialect needs on either side of it. */
-async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root: string): Promise<HookResult> {
+/** What `run` hands back: the answer, and the sentence a broken config tells at a hand-back (`Outage`). */
+type Told = Answer & { readonly told?: string | null | undefined };
+
+/** Nothing refused, nothing shown: what a repo with no config, or the switch off, answers. */
+const NOTHING: Told = { refused: [], shown: [] };
+
+/** One payload, in the shared run's words, judged. */
+async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root: string): Promise<Told> {
   const regime = await loadRegime(root);
-  if (regime.kind === "none") return ALLOW;
+  if (regime.kind === "none") return NOTHING;
 
   const off = isOff(root);
   const session = sessionOf(harness, payload, root);
@@ -334,16 +334,12 @@ async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root
   // fact, "flow is off", and get the same answer: `whileBroken` refuses nothing and hands the agent
   // the load error. They are asked in sequence only because the second needs the LoadResult the
   // first does not have.
-  const outage = (sentence: string): HookResult => {
-    if (off) return ALLOW;
+  const outage = (sentence: string): Told => {
+    if (off) return NOTHING;
     // A tool other than Bash is first seen after it ran, so that is where the agent is told.
-    const answer = whileBroken(toEvent(hook, payload, eventWorld(root, session)), sentence, opensCall(hook, tool));
-    const result = toResult(hook, answer);
-    // TURN-END IS TOLD RATHER THAN HELD. `whileBroken` says why; this is the only place that can
-    // write it, because a note on the hand-back rails would keep the agent working, and `toResult`
-    // speaks only the two the host reads. Exit 0 — the turn ends, and the sentence goes where a
-    // human and the log see it.
-    return answer.told === null ? result : { ...result, stderr: `${answer.told}\n` };
+    // TURN-END IS TOLD RATHER THAN HELD. `whileBroken` says why; `runHook` writes it, because a note
+    // on the hand-back rails would keep the agent working, and a reply speaks only what the host reads.
+    return whileBroken(toEvent(hook, payload, eventWorld(root, session)), sentence, opensCall(hook, tool));
   };
   if (regime.kind === "broken") return outage(regime.message);
 
@@ -355,7 +351,7 @@ async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root
   const taping = isRecording(root);
   // NOTHING BOUND HERE, NOTHING READ: a hand-back with no turn-end entry to run is answered before
   // either transcript is opened, unless it is being recorded.
-  if (nothingBound(hook, load.entries, taping)) return ALLOW;
+  if (nothingBound(hook, load.entries, taping)) return NOTHING;
 
   const entries = load.entries;
   // A SUBAGENT STARTING BEFORE ITS BRIEF IS WRITTEN: who it is is read without remembering it, and
@@ -372,7 +368,7 @@ async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root
   // READ AFTER the identity was settled, deliberately: `stickyIdentity` writes the classification
   // into this same file.
   const stored = loadState(root, session.id, session.who.agent);
-  const events = toEvent(hook, payload, eventWorld(root, session, stored.heldForBrief === true));
+  const events = toEvent(hook, payload, eventWorld(root, session, stored.heldForBrief === true, stored.turnHeld === true));
   const rows: Row[] = [];
 
   // The flight recorder goes FIRST, so the tool row precedes the guardrail rows about the same call
@@ -389,7 +385,7 @@ async function run(harness: Harness, hook: HookEvent, payload: HookPayload, root
   const answer = await judge({ events, session, load, settings: config.settings, identity, briefPending, off, hook, payload, rows, steps: taping ? steps : null, looked });
   if (!off) appendRows({ root, session: session.id, harness: harness.id, branch: session.branch, who: session.who }, rows);
   if (taping) appendSteps(root, session.id, steps);
-  return toResult(hook, answer);
+  return answer;
 }
 
 /** The middle of the run: every event through the engine, and the rows that record what happened. */
@@ -463,7 +459,12 @@ async function judge(args: {
   }
 
   const briefEvents = events.filter((event): event is BriefAdapterEvent => event.rail === "brief");
-  if (off || (briefEvents.length === 0 && looked.size === 0)) return { refused: blocked, shown };
+  // A harness whose payload does not say a hook held the turn open is told so by what flow keeps (`turnHeld`): a hand-back that flow held is let through, and that clears it.
+  const keepsHeld = !session.harness.saysHeld && (hook === "stop" || hook === "subagent-stop");
+  if (off || (briefEvents.length === 0 && looked.size === 0)) {
+    if (keepsHeld && !off && loadState(session.root, session.id, session.who.agent).turnHeld === true) updateState(session.root, session.id, session.who.agent, (state) => ({ ...state, turnHeld: undefined }));
+    return { refused: blocked, shown };
+  }
 
   // THE BREADCRUMBS, under the state's lock. Two hooks of one agent can run at once — it made two
   // calls together — and each reads the marks, decides, and writes them: without the lock the second
@@ -555,7 +556,7 @@ async function judge(args: {
       if (notices.length > 0) rows.push(...runRows(event.moment, { effects: notices, tallies: [] } satisfies Outcome, 1));
     }
 
-    return { ...state, marks, trees: looked.size === 0 ? state.trees : { ...state.trees, ...Object.fromEntries(looked) }, heldForBrief: held ? true : undefined };
+    return { ...state, marks, trees: looked.size === 0 ? state.trees : { ...state.trees, ...Object.fromEntries(looked) }, heldForBrief: held ? true : undefined, ...(keepsHeld ? { turnHeld: blocked.length > 0 || shown.length > 0 ? (true as const) : undefined } : {}) };
   });
   return { refused: blocked, shown };
 }

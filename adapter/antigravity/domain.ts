@@ -13,7 +13,7 @@
 // So the shared reading and writing of a hooks file (`hooksFileOf`, ../domain.ts) is told where the events are,
 // in the hook named for flow, and which of them hold a command alone.
 
-import { contextOf, hookLine, hooksFileOf, text, type HookEvent, type HooksFileHook } from "../domain.ts";
+import { ALLOW, briefBlock, hookLine, hooksFileOf, refused, text, type Answer, type HookEvent, type HooksFileHook } from "../domain.ts";
 import type { HookPayload, HookResult, Registering } from "../harness.ts";
 
 /**
@@ -118,28 +118,27 @@ export function readPayload(payload: HookPayload): HookPayload {
     ...payload,
     session_id: text(payload["conversationId"]),
     transcript_path: text(payload["transcriptPath"]),
-    hook_event_name: text(payload["hookEventName"]),
     ...(name === "" ? {} : { tool_name: name === SHELL_TOOL ? "Bash" : name, tool_input: name === SHELL_TOOL ? { ...args, command: text(args["CommandLine"]) } : args }),
   };
 }
 
 /**
- * What the shared run answered, in Antigravity CLI's words. Its hook answers on standard output as JSON, and
- * exit codes are read as a fault:
+ * What the run answered, in Antigravity CLI's words. Its hook answers on standard output as JSON, and exit codes are read as a fault:
  *
  *   a command refused      `decision: "deny"`, with the guardrail's message as the `reason`
  *   a command let run      `decision: "allow"`: a `PreToolUse` hook that prints nothing runs it, and one that prints `{}` refuses it
  *   a turn held open       `decision: "continue"`, with the message, or the breadcrumb to read, as the `reason`
  *   a breadcrumb shown     `injectSteps`, with the breadcrumb as a `systemMessage`
  */
-export function replyOf(hook: string, result: HookResult): HookResult {
-  const prose = contextOf(result.stdout);
-  const said = (reply: Record<string, unknown>, stderr = ""): HookResult => ({ stdout: JSON.stringify(reply), stderr, exitCode: 0 });
+export function replyOf(hook: HookEvent, answer: Answer): HookResult {
+  const refusal = refused(answer.refused)?.stderr.trim() ?? null;
+  const prose = briefBlock(answer.shown);
+  const said = (reply: Record<string, unknown>): HookResult => ({ stdout: JSON.stringify(reply), stderr: "", exitCode: 0 });
   const inject = prose === "" ? {} : { injectSteps: [{ systemMessage: { systemMessage: prose } }] };
-  if (hook === "pre-tool-use") return result.exitCode === 2 ? said({ decision: "deny", reason: result.stderr.trim() }) : said({ decision: "allow", ...inject }, result.stderr);
-  if (hook === "stop" || hook === "subagent-stop") {
-    if (result.exitCode === 2) return said({ decision: "continue", reason: result.stderr.trim() });
-    return prose === "" ? { ...result, stdout: "" } : said({ decision: "continue", reason: prose }, result.stderr);
+  if (hook === "pre-tool-use") return refusal === null ? said({ decision: "allow", ...inject }) : said({ decision: "deny", reason: refusal });
+  if (hook === "stop") {
+    if (refusal !== null) return said({ decision: "continue", reason: prose === "" ? refusal : `${refusal}\n\n${prose}` });
+    return prose === "" ? ALLOW : said({ decision: "continue", reason: prose });
   }
-  return prose === "" ? { ...result, exitCode: 0 } : said(inject, result.stderr);
+  return prose === "" ? ALLOW : said(inject);
 }

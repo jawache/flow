@@ -3151,6 +3151,8 @@ export interface EventWorld {
    * True only on a subagent's tool call before one has judged them; its PreToolUse then judges them.
    */
   readonly heldForBrief?: boolean | undefined;
+  /** Flow held this agent's last turn open and it has not handed back since: a harness whose payload does not say so (`Harness.saysHeld`) is told by this. */
+  readonly turnHeld?: boolean | undefined;
   /** The home directory, for a Bash read through `~`. Absent, such a path is simply not named. */
   readonly home?: string | undefined;
 }
@@ -3471,7 +3473,7 @@ export function toEvent(hook: HookEvent, payload: HookPayload, world: EventWorld
     case "subagent-stop":
       // The host's OWN loop-breaker, honoured: a stop hook already held this turn open once and the
       // agent carried on, so blocking again is how a session gets wedged inside its own rule.
-      if (payload.stop_hook_active === true) return [];
+      if (payload.stop_hook_active === true || world.turnHeld === true) return [];
       // A HAND-BACK NOBODY SPAWNED. The host's own agents send SubagentStop too; they run no rule.
       if (hook === "subagent-stop" && internalAgent(payload, world.sessionAgent ?? (() => null))) return [];
       // The turn is the one this agent took: the shell reads it from the agent's own transcript,
@@ -4014,21 +4016,6 @@ export function toResult(hook: HookEvent, answer: Answer): HookResult {
     return prose === "" ? refusal : { ...refusal, stderr: `${refusal.stderr}\n${prose}\n` };
   if (prose === "") return ALLOW;
   return { stdout: decision(hook, prose), stderr: "", exitCode: 0 };
-}
-
-/** The context a result adds, as `decision` wrote it: the prose of its decision object, or nothing. */
-export function contextOf(stdout: string): string {
-  try {
-    const held = (JSON.parse(stdout) as { hookSpecificOutput?: { additionalContext?: unknown } }).hookSpecificOutput;
-    return text(held?.additionalContext);
-  } catch {
-    return "";
-  }
-}
-
-/** Does this result, to a hand-back, hold the turn open: a refusal, or a breadcrumb for the agent to read? */
-export function holdsTurn(result: HookResult): boolean {
-  return result.exitCode === 2 || contextOf(result.stdout) !== "";
 }
 
 /** Hand the agent some context and allow — the one shape every steering rail emits. */

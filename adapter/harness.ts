@@ -21,6 +21,7 @@
 // without a cycle.
 
 import type { BreadcrumbMoment, GuardrailMoment, TurnAction } from "../language/domain.ts";
+import type { Answer, HookEvent } from "./domain.ts";
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // RESULTS — effects become an exit code, a line on stderr, or a decision object
@@ -297,12 +298,8 @@ export interface Harness {
    * return it as it is; a harness that names the fields otherwise says here what each one is.
    */
   readonly read: (payload: HookPayload) => HookPayload;
-  /**
-   * What the shared run answered, in the harness's own words. The shared run answers as Claude Code and Codex
-   * read it: exit 2 and the reason on standard error to refuse, a decision object to add context.
-   * `hook` is the event's word, `session-start`, `pre-tool-use`, `stop`.
-   */
-  readonly reply: (hook: string, result: HookResult) => HookResult;
+  /** What the run answered (the guardrails that refused, the breadcrumbs shown), in the harness's own words. Claude Code and Codex: exit 2 and standard error to refuse, a decision object to add context. */
+  readonly reply: (hook: HookEvent, answer: Answer) => HookResult;
   /**
    * Does the harness's `Stop` payload say a hook already held the turn open (`stop_hook_active`)? When it does not,
    * flow remembers that it held one, and lets the next hand-back through.

@@ -9,7 +9,7 @@
 // chooses it, and nothing else outside this folder imports it.
 
 import { join } from "node:path";
-import { DELIVERS, HOOK_EVENTS } from "../domain.ts";
+import { DELIVERS, HOOK_EVENTS, toResult } from "../domain.ts";
 import type { Harness, HookPayload } from "../harness.ts";
 import { HOST_SURFACE, REPO_SETTINGS, agentSettingOf, briefHead, editedFile, hooksFile, ownTranscriptPath, parseEvents, requestsOf, spawnMeta, spawnsIn, steerOf, tokensFromTranscript, transcriptHead, turnActions } from "./domain.ts";
 import { configRoot, readStore, readTranscript } from "./store.ts";
@@ -49,7 +49,7 @@ export const claudeCode: Harness = {
   delivers: DELIVERS,
   claims,
   read: (payload) => payload,
-  reply: (_hook, result) => result,
+  reply: toResult,
   saysHeld: true,
   projectRoot,
   machineSettingsPath,

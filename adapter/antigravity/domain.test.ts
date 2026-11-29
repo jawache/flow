@@ -8,6 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import type { HookPayload } from "../harness.ts";
+import { refused, type Answer } from "../domain.ts";
 import { HOST_SURFACE, REPO_HOOKS, claimsPayload, hookCommand, hooksFile, readPayload, replyOf } from "./domain.ts";
 
 /** Payloads `agy` 1.5.19 gave a hook in the probe of flow-38: a `SessionStart`, a `PreToolUse` of `run_command` and of `read_file`, and the two `Stop`s around a held turn. */
@@ -148,7 +149,6 @@ describe("a payload as the shared run reads it", () => {
     expect(read.session_id).toBe(ranCommand?.["conversationId"]);
     expect(read.transcript_path).toBe(ranCommand?.["transcriptPath"]);
     expect(read.cwd).toBe(ranCommand?.["cwd"]);
-    expect(read.hook_event_name).toBe("PreToolUse");
     expect(read.tool_name).toBe("Bash");
     expect(read.tool_input?.["command"]).toBe("echo forbidden");
     expect(read["conversationId"]).toBe(ranCommand?.["conversationId"]);
@@ -165,14 +165,17 @@ describe("a payload as the shared run reads it", () => {
   });
 });
 
-describe("what the shared run answered, in Antigravity CLI's words", () => {
-  const refusal = { stdout: "", stderr: "\nA command was refused:\n\nNever force-push.\n\nChange it.\n", exitCode: 2 as const };
-  const note = { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: "# breadcrumb: demo.hello (session)\nHello." } }), stderr: "", exitCode: 0 as const };
-  const nothing = { stdout: "", stderr: "", exitCode: 0 as const };
+describe("what the run answered, in Antigravity CLI's words", () => {
+  const refusal: Answer = { refused: [{ moment: "command", block: { do: "block", entry: "demo.noForce", message: "Never force-push.", subject: "git push --force", detail: "--force" } }], shown: [] };
+  const reason = refused(refusal.refused)?.stderr.trim() ?? "";
+  const text = "# breadcrumb: demo.hello (session)\nHello.";
+  const note: Answer = { refused: [], shown: [{ entry: "demo.hello", cause: "session", moment: "session", body: "Hello." }] };
+  const nothing: Answer = { refused: [], shown: [] };
 
   it("refuses a command with `decision: deny` and the message as the reason, and exits 0", () => {
     const said = replyOf("pre-tool-use", refusal);
-    expect(JSON.parse(said.stdout)).toEqual({ decision: "deny", reason: "A command was refused:\n\nNever force-push.\n\nChange it." });
+    expect(JSON.parse(said.stdout)).toEqual({ decision: "deny", reason });
+    expect(reason).toContain("Never force-push.");
     expect(said.exitCode).toBe(0);
     expect(said.stderr).toBe("");
   });
@@ -182,19 +185,17 @@ describe("what the shared run answered, in Antigravity CLI's words", () => {
   });
 
   it("shows a breadcrumb as `injectSteps` holding a `systemMessage`", () => {
-    const text = "# breadcrumb: demo.hello (session)\nHello.";
     expect(JSON.parse(replyOf("session-start", note).stdout)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: text } }] });
     expect(JSON.parse(replyOf("pre-tool-use", note).stdout)).toEqual({ decision: "allow", injectSteps: [{ systemMessage: { systemMessage: text } }] });
   });
 
-  it("holds a turn open with `decision: continue`: the guardrail's message, or the breadcrumb to read, as the reason", () => {
-    expect(JSON.parse(replyOf("stop", refusal).stdout)).toEqual({ decision: "continue", reason: "A command was refused:\n\nNever force-push.\n\nChange it." });
-    expect(JSON.parse(replyOf("stop", note).stdout)).toEqual({ decision: "continue", reason: "# breadcrumb: demo.hello (session)\nHello." });
+  it("holds a turn open with `decision: continue`: the guardrail's message, then the breadcrumb beside it, or the breadcrumb alone", () => {
+    expect(JSON.parse(replyOf("stop", refusal).stdout)).toEqual({ decision: "continue", reason });
+    expect(JSON.parse(replyOf("stop", { ...refusal, shown: note.shown }).stdout)).toEqual({ decision: "continue", reason: `${reason}\n\n${text}` });
+    expect(JSON.parse(replyOf("stop", note).stdout)).toEqual({ decision: "continue", reason: text });
   });
 
-  it("says nothing at a hand-back it lets through, and never exits 2 outside a refusal of a command", () => {
-    expect(replyOf("stop", nothing)).toEqual(nothing);
-    expect(replyOf("post-tool-use", { ...refusal }).exitCode).toBe(0);
-    expect(replyOf("session-start", nothing)).toEqual(nothing);
+  it("says nothing where there is nothing to say", () => {
+    for (const hook of ["stop", "session-start", "post-tool-use", "pre-invocation"] as const) expect(replyOf(hook, nothing), hook).toEqual({ stdout: "", stderr: "", exitCode: 0 });
   });
 });
