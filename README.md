@@ -63,7 +63,7 @@ The tag holds flow's built files, and the lockfile pins the commit. npm 12 insta
 | Look up the rule grammar, the moments, `ctx` and test cases | [The config](./docs/user/reference/config.md) · [moments](./docs/user/reference/moments.md) · [`ctx`](./docs/user/reference/ctx.md) |
 | Look up a command, a switch or an exit code | [The flow command](./docs/user/reference/cli.md) |
 | Look up how a shell line is read | [The command parse](./docs/user/reference/parse.md) |
-| See what flow reads from your harness | [Claude Code](./docs/user/reference/claude-code.md) · [Codex](./docs/user/reference/codex.md) |
+| See what flow reads from your harness | [Claude Code](./docs/user/reference/claude-code.md) · [Codex](./docs/user/reference/codex.md) · [Antigravity CLI](./docs/user/reference/antigravity.md) |
 | Write your own check or pack | [How to write your own check, and share rules as a pack](./docs/user/how-to/write-your-own-check.md) |
 | See what a stock check does | [The checks](./docs/user/index.md#the-stock-checks--one-page-each) |
 | Understand why flow works the way it does | [How flow works](./docs/user/explanation/how-flow-works.md) |

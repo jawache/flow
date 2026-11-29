@@ -24,7 +24,7 @@ A guardrail at `session` or `file-change`, and a breadcrumb at `commit`, do not 
 
 `fileChange` and `turnEnd` are spelled that way because a symbol has no hyphen. The moments are called "file-change" and "turn-end".
 
-Which hook of each harness delivers each moment is on [flow under Claude Code](./claude-code.md) and [flow under Codex](./codex.md).
+Which hook of each harness delivers each moment is on [flow under Claude Code](./claude-code.md), [flow under Codex](./codex.md) and [flow under Antigravity CLI](./antigravity.md).
 
 ## The commit moment
 

@@ -10,7 +10,7 @@ summary: "every part of the report flow facts prints, where each number is read 
 
 | Source | Where | Holds |
 | --- | --- | --- |
-| The transcripts | where the harness keeps them ([Claude Code](./claude-code.md), [Codex](./codex.md)), one file per conversation and one per subagent it started | every prompt, every model request, every tool call and its result |
+| The transcripts | where the harness keeps them ([Claude Code](./claude-code.md), [Codex](./codex.md), [Antigravity CLI](./antigravity.md#the-transcript)), one file per conversation and one per subagent it started | every prompt, every model request, every tool call and its result |
 | [The session log](./log.md) | `.flow/log/` in this worktree | every rule that ran, every refusal and every [breadcrumb](./glossary.md#breadcrumb) shown |
 
 `flow facts` reads every conversation that started in this worktree and is not marked read.

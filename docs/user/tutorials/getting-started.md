@@ -28,12 +28,13 @@ Now run `flow init`:
 npx flow init
 ```
 
-It prompts for the harnesses that run agents in this repo. Select both, so the rest of this tutorial works under either:
+It prompts for the harnesses that run agents in this repo. Select Claude Code and Codex, so the rest of this tutorial works under either:
 
 ```
 Which harnesses run agents in this repo?
-  [x] Claude Code   detected: claude on the PATH
-  [x] Codex         detected: codex on the PATH
+  [x] Claude Code       detected: claude on the PATH
+  [x] Codex             detected: codex on the PATH
+  [ ] Antigravity CLI   not found
 ```
 
 Then it lists what it is about to write. Go ahead. The output should look like this:

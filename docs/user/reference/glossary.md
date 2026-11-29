@@ -48,7 +48,7 @@ a rule that refuses a commit or a command, or holds a turn open, and says why
 
 ## harness
 
-the program that runs the agent and calls flow's hooks: Claude Code or Codex
+the program that runs the agent and calls flow's hooks: Claude Code, Codex or Antigravity CLI
 
 ## installed pack
 
