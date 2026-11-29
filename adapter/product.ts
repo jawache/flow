@@ -272,7 +272,7 @@ function onPath(root: string, program: string): boolean {
 function findHarnesses(root: string, harnesses: readonly Harness[]): Found[] {
   return harnesses.map((harness) => ({
     harness,
-    folder: existsSync(join(root, harness.detect.folder)),
+    marker: existsSync(join(root, harness.detect.marker)),
     program: onPath(root, harness.detect.program),
   }));
 }

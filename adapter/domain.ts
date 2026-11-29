@@ -1878,18 +1878,18 @@ export function listsFlow(manifest: string | null): boolean {
 }
 
 
-/** One harness, and what the shell found of it in this repo: its folder, and its program on the `PATH`. */
+/** One harness, and what the shell found of it in this repo: what it leaves there, and its program on the `PATH`. */
 export interface Found {
   readonly harness: HarnessFacts;
-  /** Its folder is in the repo. */
-  readonly folder: boolean;
+  /** Its marker (`detect.marker`) is in the repo. */
+  readonly marker: boolean;
   /** Its program is in a folder on the `PATH`. */
   readonly program: boolean;
 }
 
-/** How a harness was detected, as the prompt says it, or null when it was not: its folder first, then its program. */
-export function detection({ harness, folder, program }: Found): string | null {
-  if (folder) return `${harness.detect.folder}/`;
+/** How a harness was detected, as the prompt says it, or null when it was not: its marker first, then its program. */
+export function detection({ harness, marker, program }: Found): string | null {
+  if (marker) return harness.detect.marker;
   return program ? `${harness.detect.program} on the PATH` : null;
 }
 
@@ -3060,6 +3060,7 @@ export const HOOK_EVENTS = [
   "stop",
   "subagent-stop",
   "notification",
+  "pre-invocation",
 ] as const;
 
 export type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -3077,6 +3078,7 @@ export const HOST_EVENT: Record<HookEvent, string> = {
   stop: "Stop",
   "subagent-stop": "SubagentStop",
   notification: "Notification",
+  "pre-invocation": "PreInvocation",
 };
 
 /**
@@ -3479,6 +3481,10 @@ export function toEvent(hook: HookEvent, payload: HookPayload, world: EventWorld
       // Registered, and it carries no flow moment: `Notification` says the human is wanted, which
       // is not something a guardrail or a breadcrumb has a word for. The entry exists so the
       // registration is answered deliberately rather than falling through an unknown-event path.
+      return [];
+
+    case "pre-invocation":
+      // Antigravity CLI's, and answered by the task that makes it deliver the breadcrumbs that follow a changed file and a command.
       return [];
   }
 }

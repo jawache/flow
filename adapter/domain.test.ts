@@ -1888,11 +1888,11 @@ describe("weakened after a block — whichever tool changed the guard", () => {
 // ── choosing the harnesses ───────────────────────────────────────────────────
 
 /** The one harness the package has, found or not: by its folder in the repo, by its program on the PATH. */
-const found = (folder: boolean, program: boolean): Found => ({ harness: host, folder, program });
+const found = (marker: boolean, program: boolean): Found => ({ harness: host, marker, program });
 
 /** A second harness, as the prompt shows two: only what detection and the prompt read of it. */
-const other: Found["harness"] = { ...host, id: "other", name: "Other", detect: { folder: ".other", program: "other" }, trustNote: "trust the folder, then approve its hooks" };
-const foundOther = (folder: boolean, program: boolean): Found => ({ harness: other, folder, program });
+const other: Found["harness"] = { ...host, id: "other", name: "Other", detect: { marker: ".other/", program: "other" }, trustNote: "trust the folder, then approve its hooks" };
+const foundOther = (marker: boolean, program: boolean): Found => ({ harness: other, marker, program });
 
 describe("detecting a harness — by its folder in the repo, or its program on the PATH", () => {
   it("names the folder first, then the program, and nothing when neither is there", () => {
@@ -2109,8 +2109,8 @@ describe("listsFlow — does the repo's package.json list flow", () => {
   });
 });
 
-describe("the seven events, and the moments honestly delivered", () => {
-  it("answers to seven events, named by the event and never by the job", () => {
+describe("the eight events, and the moments honestly delivered", () => {
+  it("answers to eight events, named by the event and never by the job", () => {
     expect([...HOOK_EVENTS]).toStrictEqual([
       "session-start",
       "subagent-start",
@@ -2119,6 +2119,7 @@ describe("the seven events, and the moments honestly delivered", () => {
       "stop",
       "subagent-stop",
       "notification",
+      "pre-invocation",
     ]);
     expect(isHookEvent("pre-tool-use")).toBe(true);
     expect(isHookEvent("SubagentStop"), "the host's name is not flow's verb").toBe(false);

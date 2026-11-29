@@ -37,6 +37,7 @@ import { entriesOrThrow, FlowConfigError } from "./errors.ts";
 import { isInstalledPack, loadConfig, type FlowConfig, type LoadedEntry } from "./language/domain.ts";
 import { casesOf, runCases, testTail, type CaseResult } from "./checks/domain.ts";
 import { claudeCode } from "./adapter/claude/claude.ts";
+import { antigravity } from "./adapter/antigravity/antigravity.ts";
 import { codex } from "./adapter/codex/codex.ts";
 import { commitEntry, projectRoot, registerGrammars } from "./adapter/shell.ts";
 import { facts } from "./adapter/archive.ts";
@@ -59,7 +60,7 @@ import { loadRecording, readRowsFile } from "./engine/state.ts";
 
 // THE HARNESSES this binary runs for. The one place flow chooses them; everything below takes a
 // `Harness` and names none. The first is the one a hook payload that no harness claims is run as.
-const harnesses = [claudeCode, codex] as const;
+const harnesses = [claudeCode, codex, antigravity] as const;
 const harness = claudeCode;
 
 const argv = process.argv.slice(2);

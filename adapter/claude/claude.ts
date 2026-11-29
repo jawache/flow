@@ -42,7 +42,7 @@ function machineSettingsPath(): string {
 export const claudeCode: Harness = {
   id: "claude-code",
   name: "Claude Code",
-  detect: { folder: ".claude", program: "claude" },
+  detect: { marker: ".claude/", program: "claude" },
   trustNote: null,
   noHookNote: null,
   events: HOOK_EVENTS,

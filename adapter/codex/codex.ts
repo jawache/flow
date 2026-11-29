@@ -23,7 +23,7 @@ function machineSettingsPath(): string {
 export const codex: Harness = {
   id: "codex",
   name: "Codex",
-  detect: { folder: ".codex", program: "codex" },
+  detect: { marker: ".codex/", program: "codex" },
   trustNote: "runs a project's hooks only in a folder it trusts, and only once each hook is approved. Trust this folder in Codex, then approve flow's hooks with /hooks. A hook that `flow init` rewrites must be approved again (docs/user/reference/codex.md#the-two-trust-gates).",
   noHookNote: "Codex runs a project's hooks only in a trusted folder, and each hook only once approved in /hooks",
   events: HOOK_WORDS,

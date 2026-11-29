@@ -147,7 +147,7 @@ describe("a Codex rollout", () => {
 describe("codex — the harness flow is handed", () => {
   it("is named by its id, calls the six hooks, delivers a command guardrail and a session breadcrumb, and tells a person the two trust gates", () => {
     expect(codex.id).toBe("codex");
-    expect(codex.detect).toEqual({ folder: ".codex", program: "codex" });
+    expect(codex.detect).toEqual({ marker: ".codex/", program: "codex" });
     expect(codex.events).toEqual(["session-start", "subagent-start", "pre-tool-use", "post-tool-use", "stop", "subagent-stop"]);
     expect(codex.delivers.guard).toContain("command");
     expect(codex.delivers.brief).toContain("session");

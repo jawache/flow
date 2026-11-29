@@ -63,6 +63,9 @@ const REGISTERED = ["SessionStart", "SubagentStart", "PreToolUse", "PostToolUse"
 /** The same, as init and status print them. */
 const LISTED = REGISTERED.join(" · ");
 
+/** The events it registers in Antigravity CLI's `.agents/hooks.json`, as init and status print them. */
+const AGENTS_LISTED = ["SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "Stop"].join(" · ");
+
 let repo: string;
 let first: Ran;
 
@@ -141,6 +144,14 @@ describe("flow init — a repo that has never heard of flow", () => {
       const ran = flow(scratch, ["init"], emptyHome);
       expect(ran.code, ran.stdout + ran.stderr).toBe(0);
       expect(Object.keys(settings(scratch)["hooks"] as object)).toEqual(REGISTERED);
+      // The third harness: one hook of its own named flow, whose every command ends `flow hook <event>`.
+      const agents = JSON.parse(readFileSync(join(scratch, ".agents", "hooks.json"), "utf8")) as Record<string, Record<string, unknown>>;
+      expect(Object.keys(agents)).toEqual(["flow"]);
+      expect(Object.keys(agents["flow"] as object)).toEqual(["SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "Stop"]);
+      const commands = [...JSON.stringify(agents).matchAll(/"command":"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+      expect(commands).toHaveLength(5);
+      for (const command of commands) expect(command, "ends in `flow hook <event>`").toMatch(/flow hook [a-z-]+$/);
+      expect(ran.stdout).toContain("+ .agents/hooks.json");
       expect(readdirSync(emptyHome), "the harness's home folder is still empty").toEqual([]);
       expect(ran.stdout, "the warnings come before anything is written, and are not a prompt").toContain("  ! flow is not a dev dependency of this repo");
     } finally {
@@ -224,6 +235,7 @@ describe("flow status", () => {
     try {
       expect(flow(mine, ["init"]).code).toBe(0);
       expect(flow(mine, ["status"]).stdout).toContain("✓ claude-code: registered · no hook has run here");
+      expect(flow(mine, ["status"]).stdout, "the third harness has its line").toContain("✓ antigravity: registered · no hook has run here");
 
       const ran = hook(mine, "pre-tool-use", pre("Bash", { command: "ls" }, "status-1"), { home, bin });
       expect(ran.code, ran.stderr).toBe(0);
@@ -942,6 +954,7 @@ describe("flow uninstall", () => {
         "  - node_modules/@jawache/flow — the link `flow init` made",
         `  - .claude/settings.json — ${LISTED}`,
         `  - .codex/hooks.json — ${LISTED}`,
+        `  - .agents/hooks.json — ${AGENTS_LISTED}`,
         "  · kept flow.config.ts and the packs it imports — `flow init` wires this repo again.",
         "  next: `npm uninstall @jawache/flow` — removes the package.",
       ]);
@@ -1420,7 +1433,8 @@ describe.runIf(process.env["FLOW_TUTORIAL"])("the Getting started tutorial's tra
       return asQuoted(ran.stdout || ran.stderr, mine, firstTime);
     };
     try {
-      expect(said(["init"]), "§2").toBe(page("! Codex:"));
+      // The page has the reader select Claude Code and Codex at the prompt, so the run names the two: with no terminal, `flow init` registers all three.
+      expect(said(["init", "--harness", "claude-code,codex"]), "§2").toBe(page("! Codex:"));
       // §3 — "Replace the file with this": the page's own config, then the status it quotes.
       writeFileSync(join(mine, "flow.config.ts"), `${page("import { banCommands")}\n`);
       expect(said(["status"]), "§4 status").toBe(page("flow is ON —"));

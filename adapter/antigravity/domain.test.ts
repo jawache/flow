@@ -1,0 +1,135 @@
+// flow/adapter/antigravity/domain.test.ts — the Antigravity CLI dialect, proved as decisions.
+//
+// A payload is an object and a hooks file is JSON, so every claim here is a function of its arguments. The
+// shape of `.agents/hooks.json` is the one `agy` 1.5.19 loaded in the probe of flow-38
+// (`.work/flow-38/artifacts/spike/hooks.json`): hooks by name, a flat command under four events and a
+// matcher with its commands under the other two.
+
+import { describe, it, expect } from "vitest";
+import { HOST_SURFACE, REPO_HOOKS, claimsPayload, hookCommand, hooksFile } from "./domain.ts";
+
+const { registrations, hooks: costs, registeredEvents, staleRegistrations, bareRegistrations, withRegistrations, withoutRegistrations } = hooksFile;
+
+const events = ["SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "Stop"];
+const words = ["session-start", "pre-tool-use", "post-tool-use", "pre-invocation", "stop"] as const;
+
+/** A file as `flow init` writes it into a repo that has none. */
+const written = (): Record<string, Record<string, unknown[]>> => withRegistrations(undefined).settings as Record<string, Record<string, unknown[]>>;
+
+describe("which payloads are Antigravity CLI's", () => {
+  it("claims a payload that names its conversation, and leaves the rest to the harnesses before it", () => {
+    expect(claimsPayload({ conversationId: "c1", hookEventName: "PreToolUse", toolCall: { name: "run_command" } })).toBe(true);
+    expect(claimsPayload({ session_id: "s", tool_name: "Bash" })).toBe(false);
+    expect(claimsPayload({ conversationId: "" })).toBe(false);
+  });
+});
+
+describe("the hooks flow registers in .agents/hooks.json", () => {
+  it("is five hooks, in the docs' order, each running its own event through the repo git finds", () => {
+    expect(REPO_HOOKS).toBe(".agents/hooks.json");
+    expect(registrations.map((r) => r.event)).toEqual(events);
+    expect(registrations.map((r) => r.matcher)).toEqual([undefined, "run_command", "*", undefined, undefined]);
+    expect(hookCommand("pre-invocation")).toBe(
+      'f="$(git rev-parse --show-toplevel)/node_modules/@jawache/flow/dist/flow.mjs"; [ -f "$f" ] && exec node "$f" hook pre-invocation; exec flow hook pre-invocation',
+    );
+    expect(registrations.map((r) => r.command)).toEqual(words.map((word) => hookCommand(word)));
+  });
+
+  it("says what goes unjudged without each one, and guards the files that steer Antigravity CLI", () => {
+    expect(costs.map((cost) => cost.event)).toEqual(events);
+    for (const cost of costs) expect(cost.unregistered, cost.event).not.toBe("");
+    expect(HOST_SURFACE).toEqual([".agents/hooks.json", ".agents/agents/**"]);
+  });
+});
+
+describe("writing the hooks file", () => {
+  it("writes one hook named flow, a command alone under the four events that take one and a matcher with its commands under the other two", () => {
+    const file = written();
+    expect(Object.keys(file)).toEqual(["flow"]);
+    expect(file["flow"]).toEqual({
+      SessionStart: [{ type: "command", command: hookCommand("session-start") }],
+      PreToolUse: [{ matcher: "run_command", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] }],
+      PostToolUse: [{ matcher: "*", hooks: [{ type: "command", command: hookCommand("post-tool-use") }] }],
+      PreInvocation: [{ type: "command", command: hookCommand("pre-invocation") }],
+      Stop: [{ type: "command", command: hookCommand("stop") }],
+    });
+    expect(withRegistrations(undefined).changed).toEqual(events);
+  });
+
+  it("has nothing to add the second time, and the file it hands back is the one it was given", () => {
+    const file = written();
+    const again = withRegistrations(file);
+    expect(again.changed).toEqual([]);
+    expect(again.settings).toBe(file);
+    expect(registeredEvents(file)).toEqual(events);
+    expect(staleRegistrations(file)).toEqual([]);
+    expect(bareRegistrations(file)).toEqual([]);
+  });
+
+  it("keeps every other hook and key of the file as it was, whatever shape the entry is in", () => {
+    const theirs = {
+      lint: { PostToolUse: [{ matcher: "run_command", hooks: [{ command: "./lint.sh", timeout: 10 }] }], SessionStart: [{ type: "command", command: "./init.sh" }] },
+      gate: { enabled: false, PreToolUse: [{ matcher: "run_command", hooks: [{ command: "./check.sh" }] }] },
+      note: "kept",
+    };
+    const result = withRegistrations(theirs).settings as typeof theirs & { flow: unknown };
+    expect(result.lint).toBe(theirs.lint);
+    expect(result.gate).toBe(theirs.gate);
+    expect(result.note).toBe("kept");
+    expect(Object.keys(result)).toEqual(["lint", "gate", "note", "flow"]);
+    expect(theirs, "the file it was given is not changed").not.toHaveProperty("flow");
+  });
+
+  it("adds only what flow's own hook lacks, and leaves the other commands of its events beside it", () => {
+    const file = written();
+    const flow = file["flow"] as Record<string, unknown[]>;
+    delete flow["Stop"];
+    flow["SessionStart"]?.push({ type: "command", command: "./mine.sh" });
+    const added = withRegistrations(file);
+    expect(added.changed).toEqual(["Stop"]);
+    const after = (added.settings as typeof file)["flow"] as Record<string, unknown[]>;
+    expect(after["SessionStart"]).toEqual([{ type: "command", command: hookCommand("session-start") }, { type: "command", command: "./mine.sh" }]);
+    expect(after["Stop"]).toEqual([{ type: "command", command: hookCommand("stop") }]);
+  });
+
+  it("finds a hook whose matcher is not today's stale, rewrites it in place, and finds a bare `flow hook` command", () => {
+    const old = { flow: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] }], Stop: [{ type: "command", command: "flow hook stop" }] } };
+    expect(staleRegistrations(old)).toEqual(["PreToolUse"]);
+    expect(bareRegistrations(old)).toEqual(["Stop"]);
+    const fixed = withRegistrations(old);
+    expect(fixed.changed).toEqual(["SessionStart", "PreToolUse (matcher brought up to date)", "PostToolUse", "PreInvocation", "Stop (now runs the flow in node_modules/@jawache/flow first)"]);
+    const flow = (fixed.settings as typeof old)["flow"] as Record<string, unknown[]>;
+    expect(flow["PreToolUse"]).toEqual([{ matcher: "run_command", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] }]);
+    expect(flow["Stop"], "a flat event stays flat").toEqual([{ type: "command", command: hookCommand("stop") }]);
+  });
+});
+
+describe("taking flow out of the hooks file", () => {
+  it("leaves no command of flow's, and no hook of flow's own", () => {
+    const taken = withoutRegistrations(written());
+    expect(taken.removed).toEqual(events);
+    expect(taken.settings).toEqual({});
+  });
+
+  it("keeps every other command, hook and key, beside flow's own commands in a shared event", () => {
+    const file = written();
+    const flow = file["flow"] as Record<string, unknown[]>;
+    flow["Stop"]?.push({ type: "command", command: "./mine.sh" });
+    const theirs = { lint: { PostToolUse: [{ matcher: "run_command", hooks: [{ command: "./lint.sh" }] }] }, note: 1 };
+    const taken = withoutRegistrations({ ...theirs, ...file });
+    expect(taken.settings).toEqual({ ...theirs, flow: { Stop: [{ type: "command", command: "./mine.sh" }] } });
+  });
+
+  it("finds flow's commands in a hook of another name, and keeps the hook's other keys", () => {
+    const moved = { mine: { enabled: true, PreToolUse: [{ matcher: "run_command", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }, { command: "./check.sh" }] }] } };
+    const taken = withoutRegistrations(moved);
+    expect(taken.removed).toEqual(["PreToolUse"]);
+    expect(taken.settings).toEqual({ mine: { enabled: true, PreToolUse: [{ matcher: "run_command", hooks: [{ command: "./check.sh" }] }] } });
+  });
+
+  it("removes nothing from a file that holds none of flow's, and hands the file back", () => {
+    const file = { lint: { Stop: [{ type: "command", command: "./lint.sh" }] } };
+    expect(withoutRegistrations(file)).toEqual({ settings: file, removed: [] });
+    expect(withoutRegistrations({}).removed).toEqual([]);
+  });
+});

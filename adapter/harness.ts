@@ -294,8 +294,8 @@ export interface Harness {
   readonly claims: (payload: HookPayload) => boolean;
   /** The repo a hook stands in, from the folder the harness ran it in. */
   readonly projectRoot: (cwd: string) => string;
-  /** How `flow init` finds the harness in a repo: its folder there, and its program on the `PATH`. */
-  readonly detect: { readonly folder: string; readonly program: string };
+  /** How `flow init` finds the harness in a repo: what it leaves there, as the prompt names it (a folder ends in `/`), and its program on the `PATH`. */
+  readonly detect: { readonly marker: string; readonly program: string };
   /** What a person must do in the harness before it runs flow's hooks, or null when nothing. `flow init` warns of it. */
   readonly trustNote: string | null;
   /** What `flow status` says beside a registered harness none of whose hooks has run: the likely reason, or null when there is none to give. */
