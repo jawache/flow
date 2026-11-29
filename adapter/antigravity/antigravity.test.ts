@@ -199,7 +199,7 @@ export default defineConfig([pack(demo)]);
       rmSync(repo, { recursive: true, force: true });
     }
   };
-  const record = (brain: string, sub: string, type: string): void => { writeFileSync(join(brain, "parent", ".system_generated", "subagents", `${sub}.json`), JSON.stringify({ parent: "parent", conversationId: sub, subagentDescriptor: { typeName: type } })); };
+  const record = (brain: string, sub: string, type: string): void => { writeFileSync(join(brain, "parent", ".system_generated", "subagents", `${sub}.json`), JSON.stringify({ conversationId: sub, subagentDescriptor: { typeName: type } })); };
   const sent = (repo: string, brain: string, conversation: string, event: string): HookPayload => ({ conversationId: conversation, hookEventName: event, cwd: repo, artifactDirectoryPath: join(brain, conversation), transcriptPath: join(brain, conversation, "t.jsonl") });
   const startedAs = (type: string | null): Harness => ({ ...antigravity, sessionType: () => type });
 

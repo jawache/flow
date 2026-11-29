@@ -247,12 +247,12 @@ describe("the transcript", () => {
 
 describe("who is acting", () => {
   it("reads a subagent's parent and the type its parent started it as from the record `agy` wrote for it", () => {
-    expect(subagentOf(subagentRecord)).toEqual({ parent: "8b8a8a00-7391-403b-bdcb-42156f0ccaf7", type: "reviewer" });
-    expect(subagentOf(JSON.stringify({ parent: "p1" })), "a record with no type is a subagent of an unknown type").toEqual({ parent: "p1", type: null });
+    expect(subagentOf(subagentRecord, "a0edf4a5")).toEqual({ parent: "a0edf4a5", type: "reviewer" });
+    expect(subagentOf("{}", "p1"), "a record with no type is a subagent of an unknown type").toEqual({ parent: "p1", type: null });
   });
 
-  it("reads no subagent from a missing record, one that is not JSON or not an object, or one that names no parent", () => {
-    for (const raw of [null, "", "{not json", "[]", "7", "{}", JSON.stringify({ subagentDescriptor: { typeName: "reviewer" } })]) expect(subagentOf(raw), String(raw)).toBeNull();
+  it("reads no subagent from a missing record, or one that is not JSON or not an object", () => {
+    for (const raw of [null, "", "{not json", "[]", "7"]) expect(subagentOf(raw, "p1"), String(raw)).toBeNull();
   });
 
   it("finds a record in the folder of the conversation that spawned the subagent, under the folder above the payload's own", () => {

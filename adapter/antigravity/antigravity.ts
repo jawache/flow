@@ -31,7 +31,7 @@ function subagentOfPayload(payload: HookPayload): Subagent | null {
   try {
     for (const parent of readdirSync(brain)) {
       const file = subagentRecordPath(brain, parent, conversation);
-      if (existsSync(file)) return subagentOf(readFileSync(file, "utf8"));
+      if (existsSync(file)) return subagentOf(readFileSync(file, "utf8"), parent);
     }
   } catch {
     /* no folder, no record: the conversation is a session */

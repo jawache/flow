@@ -114,7 +114,8 @@ const EDIT_TOOLS: ReadonlySet<string> = new Set(["write_file"]);
 // WHO IS ACTING — no payload names the type of the agent; `agy` records it elsewhere
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 //
-// A subagent has a conversation id of its own, and `agy` writes a record of it in its PARENT's folder:
+// A subagent has a conversation id of its own, and `agy` writes a record of it in its PARENT's folder, which the record
+// does not name:
 // `brain/<parent>/.system_generated/subagents/<the subagent>.json`, with the type in `subagentDescriptor.typeName`.
 // A session has no record, and no type unless it was started with `agy --agent <name>`: the name is on that command line.
 
@@ -135,8 +136,11 @@ export function subagentRecordPath(brain: string, parent: string, conversation: 
   return posix.join(brain, parent, ".system_generated", "subagents", `${conversation}.json`);
 }
 
-/** `agy`'s record of a subagent, read; null when it is not one, whatever else is in the file. */
-export function subagentOf(raw: string | null): Subagent | null {
+/**
+ * `agy`'s record of a subagent, read, as found in the folder of the conversation `parent`: the record does not name its parent,
+ * only the folder it is in does. Null when there is no record, or it is not JSON or an object.
+ */
+export function subagentOf(raw: string | null, parent: string): Subagent | null {
   if (raw === null) return null;
   let record: unknown;
   try {
@@ -145,10 +149,7 @@ export function subagentOf(raw: string | null): Subagent | null {
     return null;
   }
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
-  const held = record as Record<string, unknown>;
-  const parent = text(held["parent"]);
-  if (parent === "") return null;
-  const descriptor = held["subagentDescriptor"];
+  const descriptor = (record as Record<string, unknown>)["subagentDescriptor"];
   const type = descriptor && typeof descriptor === "object" && !Array.isArray(descriptor) ? text((descriptor as Record<string, unknown>)["typeName"]) : "";
   return { parent, type: type === "" ? null : type };
 }
