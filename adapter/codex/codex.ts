@@ -35,7 +35,6 @@ export const codex: Harness = {
   showsAt: null,
   // Codex has no `--agent`: the main session has no type.
   startedAs: () => null,
-  typesSession: false,
   projectRoot,
   machineSettingsPath,
   // A Codex agent changes files through the shell: no tool call names one.

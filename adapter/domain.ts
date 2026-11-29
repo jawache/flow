@@ -4104,7 +4104,7 @@ export function readFault(hook: HookEvent, why: "unreadable" | "unparseable", de
  */
 export function sessionFactsFrom(args: { readonly payload: HookPayload; readonly head: string; readonly sessionType?: string | null }): SessionFacts {
   const { agent, agentType } = agentOf(args.payload);
-  // A session has a type only when its harness knows one (`Harness.startedAs`, when `Harness.typesSession`): never for a subagent, whose type is its own.
+  // A session has a type only when its harness knows one (`Harness.startedAs`): never for a subagent, whose type is its own.
   const type = agent === "main" && typeof args.sessionType === "string" && args.sessionType !== "" ? args.sessionType : agentType;
   return {
     head: args.head,

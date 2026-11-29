@@ -316,11 +316,6 @@ export interface Harness {
    * a harness that learns it elsewhere (`agy`, from its ancestors' command lines) never calls it, and Codex has no `--agent`.
    */
   readonly startedAs: (parentTranscript: () => string | null) => string | null;
-  /**
-   * Does a category see the agent the session was started as? Only `agy` says yes today: Claude Code names one and flow does not use it for categories.
-   * The session's type is asked only for a session that wears a category.
-   */
-  readonly typesSession: boolean;
   /** The repo a hook stands in, from the folder the harness ran it in. */
   readonly projectRoot: (cwd: string) => string;
   /** How `flow init` finds the harness in a repo: what it leaves there, as the prompt names it (a folder ends in `/`), and its program on the `PATH`. */

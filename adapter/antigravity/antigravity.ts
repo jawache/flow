@@ -75,7 +75,6 @@ export const antigravity: Harness = {
   claims: claimsPayload,
   read: (payload) => readPayload(payload, subagentOfPayload(payload)),
   startedAs: () => startedAs(ancestorCommandLines()),
-  typesSession: true,
   reply: replyOf,
   // `agy` sends `continuationActive`, which was false at the `Stop` that follows a held turn.
   saysHeld: false,

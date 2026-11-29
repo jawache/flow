@@ -207,7 +207,7 @@ function identityOf(session: Session, payload: HookPayload, categories: readonly
   const stored = loadState(session.root, session.id, session.who.agent).categories;
   if (stored) return { wearing: stored, faults: [], fresh: false };
   const transcript = session.transcript();
-  const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript), sessionType: session.harness.typesSession ? session.sessionAgent() : null });
+  const facts = sessionFactsFrom({ payload, head: transcript === null ? "" : session.harness.transcripts.brief(transcript), sessionType: session.sessionAgent() });
   return stickyIdentity(session.root, session.id, session.who.agent, facts, categories, !briefPending);
 }
 

@@ -56,7 +56,6 @@ export const claudeCode: Harness = {
     const text = parentTranscript();
     return text === null ? null : agentSettingOf(text);
   },
-  typesSession: false,
   projectRoot,
   machineSettingsPath,
   editedFile,
