@@ -12,8 +12,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { projectRoot } from "../shell.ts";
-import type { Harness, HookPayload, Store } from "../harness.ts";
-import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hooksFile, psLine, readPayload, replyOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, turnActions, walksOn, type Subagent } from "./domain.ts";
+import type { Harness, HookPayload } from "../harness.ts";
+import { readStore, readTranscript } from "./store.ts";
+import { HOOK_WORDS, HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hooksFile, parseEvents, psLine, readPayload, replyOf, requestsOf, spawnMeta, spawnsOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, transcriptHead, turnActions, walksOn, type Subagent } from "./domain.ts";
 
 /** The machine-wide hooks file. flow wrote nothing for Antigravity CLI there, so a run of `flow uninstall --machine` finds nothing of flow's in it. */
 function machineSettingsPath(): string {
@@ -57,9 +58,6 @@ function ancestorCommandLines(): string[] {
   return lines;
 }
 
-/** Antigravity CLI keeps no store flow reads yet. */
-const noStore: Store = { dir: "", exists: false, transcripts: [], ignored: [] };
-
 /** Antigravity CLI, `agy`. A value flow.ts chooses, and what the rest of flow is handed in its place. */
 export const antigravity: Harness = {
   id: "antigravity",
@@ -90,13 +88,13 @@ export const antigravity: Harness = {
     turn: turnActions,
     brief: () => "",
     sessionAgent: () => null,
-    readStore: () => noStore,
-    readTranscript: () => ({ jsonl: "", meta: null }),
-    events: () => [],
-    requests: () => [],
-    head: () => ({ cwd: null, branch: null, started: null }),
-    spawns: () => new Map(),
-    spawnMeta: () => null,
+    readStore,
+    readTranscript,
+    events: parseEvents,
+    requests: requestsOf,
+    head: transcriptHead,
+    spawns: spawnsOf,
+    spawnMeta,
     steer: () => null,
   },
 };

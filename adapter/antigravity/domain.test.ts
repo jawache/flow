@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import type { HookPayload } from "../harness.ts";
 import { refused, sessionFactsFrom, type Answer } from "../domain.ts";
 import { spawnedAs } from "../../index.ts";
-import { HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, compactionsIn, editedFile, hookCommand, hooksFile, psLine, readPayload, replyOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, turnActions, walksOn } from "./domain.ts";
+import { HOST_SURFACE, REPO_HOOKS, claimsPayload, brainOf, classifyStore, compactionsIn, editedFile, hookCommand, hooksFile, parseEvents, psLine, readPayload, replyOf, requestsOf, spawnMeta, spawnsOf, startedAs, subagentOf, subagentRecordPath, tokensFromTranscript, transcriptHead, turnActions, walksOn } from "./domain.ts";
 
 /** Payloads `agy` 1.5.19 gave a hook in the probe of flow-38: a `SessionStart`, a `PreToolUse` of `run_command` and of `read_file`, and the two `Stop`s around a held turn. */
 const [started, ranCommand, readFile, firstStop, secondStop] = readFileSync(new URL("../../__fixtures__/agy-payloads.jsonl", import.meta.url), "utf8")
@@ -331,5 +331,99 @@ describe("the walk up from a hook to `agy`", () => {
 
   it("goes on while fewer than four processes are taken and the next is not init", () => {
     expect([walksOn(500, 0), walksOn(500, 3), walksOn(500, 4), walksOn(1, 0), walksOn(0, 0)]).toEqual([true, true, false, false, false]);
+  });
+});
+
+describe("what happened in a conversation, for `flow facts`", () => {
+  const repo = "/private/tmp/claude-501/-Users-asim-dev-jawache-flow-worktrees-flow-38-flow-guards-a-repo-under-antigravity-cli-through/93424276-14a8-4fb1-b8d1-1167b165eb8b/scratchpad/repo";
+
+  it("reads what was typed out of the host's wrapper, then each call with the result that answered it, and marks a refused call failed", () => {
+    const events = parseEvents(ran, repo);
+    expect(events.map((event) => event.kind)).toEqual(["prompt", "use", "result", "use", "result", "use", "result", "use", "result"]);
+    expect(events[0]).toMatchObject({ kind: "prompt", line: 1, text: expect.stringMatching(/^Do these five things in order.*quote it in full\.$/s) });
+    expect(events[1]).toMatchObject({ kind: "use", id: "1.0", name: "run_command", action: "shell", input: { CommandLine: "echo forbidden", command: "echo forbidden" }, path: "", ts: "2026-11-29T02:05:09Z" });
+    expect(events[2]).toMatchObject({ kind: "result", id: "1.0", failed: true, content: expect.stringContaining("QUINCE") });
+    expect(events[5]).toMatchObject({ kind: "use", name: "read_file", action: "read", path: "note.txt" });
+    expect(events[6]).toMatchObject({ kind: "result", failed: false, content: expect.stringContaining("the note says hello") });
+    expect(events[7]).toMatchObject({ kind: "use", name: "write_file", action: "write", path: "touched.txt", input: { file_path: `${repo}/touched.txt` } });
+  });
+
+  it("gives a prompt the last words the agent said before it, and none when it had said none", () => {
+    const again = `${ran}${JSON.stringify({ step_index: 13, type: "USER_INPUT", content: "<USER_REQUEST>\nthanks\n</USER_REQUEST>" })}\n`;
+    const prompts = parseEvents(again, repo).filter((event) => event.kind === "prompt");
+    expect(prompts[0]).not.toHaveProperty("before");
+    expect(prompts[1]).toMatchObject({ text: "thanks", before: "HELD-ONCE" });
+  });
+
+  it("answers the calls of one model request with the steps after it, in order, and the shell reads of a command are its reads", () => {
+    const step = (n: number, more: Record<string, unknown>): string => JSON.stringify({ step_index: n, ...more });
+    const jsonl = [
+      step(1, { type: "PLANNER_RESPONSE", tool_calls: [{ name: "run_command", args: { CommandLine: "cat a.txt" } }, { name: "edit_file", args: { Path: `${repo}/b.txt` } }, { name: "send_message", args: {} }] }),
+      step(2, { type: "GENERIC", status: "DONE", content: "first" }),
+      step(3, { type: "GENERIC", status: "ERROR", error: "second broke" }),
+    ].join("\n");
+    const events = parseEvents(jsonl, repo);
+    expect(events.map((event) => [event.kind, "id" in event ? event.id : ""])).toEqual([["use", "1.0"], ["result", "1.0"], ["use", "1.1"], ["result", "1.1"], ["use", "1.2"]]);
+    expect(events[0]).toMatchObject({ reads: ["a.txt"] });
+    expect(events[1]).toMatchObject({ content: "first", failed: false });
+    expect(events[2]).toMatchObject({ action: "edit", path: "b.txt" });
+    expect(events[3]).toMatchObject({ content: "second broke", failed: true });
+    expect(events[4]).toMatchObject({ action: "other" });
+    expect(parseEvents("", repo)).toEqual([]);
+  });
+
+  it("counts a model request for each step that counted tokens, with its model and its input and cached tokens as the context", () => {
+    expect(requestsOf(ran).map(({ line, model, context }) => ({ line, model, context }))).toEqual([
+      { line: 2, model: "gemini-4-hydrogen-low", context: 10196 },
+      { line: 4, model: "gemini-4-hydrogen-low", context: 2283 + 8147 },
+      { line: 6, model: "gemini-4-hydrogen-low", context: 2172 + 8381 },
+      { line: 8, model: "gemini-4-hydrogen-low", context: 2354 + 8504 },
+      { line: 11, model: "gemini-4-hydrogen-low", context: 2334 + 8809 },
+      { line: 13, model: "gemini-4-hydrogen-low", context: 2635 + 9094 },
+    ]);
+    expect(requestsOf("")).toEqual([]);
+  });
+
+  it("knows when a conversation began and names no folder and no branch", () => {
+    expect(transcriptHead(ran)).toEqual({ cwd: null, branch: null, started: "2026-11-29T02:05:09Z" });
+    expect(transcriptHead("")).toEqual({ cwd: null, branch: null, started: null });
+  });
+
+  const child = "7d907f80-bcce-471c-9da0-33e760d8a608";
+  const parent = [
+    { step_index: 1, type: "PLANNER_RESPONSE", created_at: "2026-11-29T11:16:01Z", tool_calls: [{ name: "invoke_subagent", args: { Prompt: "go", Role: "Reviewer", TypeName: "reviewer" } }] },
+    { step_index: 2, type: "GENERIC", status: "DONE", content: `Created the following subagent:\n{\n  "conversationId":  "${child}"\n}` },
+  ]
+    .map((step) => JSON.stringify(step))
+    .join("\n");
+
+  it("joins the subagent a call started to the record `agy` keeps of it, by the id of its conversation", () => {
+    const started = spawnsOf(parent);
+    expect([...started.keys()]).toEqual([child]);
+    expect(started.get(child)).toEqual({ toolUseId: child, asked: "reviewer", description: "Reviewer", ts: "2026-11-29T11:16:01Z", line: 1 });
+    expect(spawnMeta(subagentRecord)).toEqual({ agentType: "reviewer", description: "Reviewer Note Checker", toolUseId: child, model: null, spawnDepth: null });
+    expect(spawnMeta(subagentRecord)?.toolUseId).toBe([...started.keys()][0]);
+    expect(spawnMeta("not json")).toBeNull();
+    expect(spawnsOf(ran).size).toBe(0);
+  });
+
+  const logs = (id: string): string[] => [`${id}/.system_generated/logs/transcript.jsonl`, `${id}/.system_generated/logs/transcript_full.jsonl`];
+  const record = (parentId: string, id: string): string => `${parentId}/.system_generated/subagents/${id}.json`;
+
+  it("sorts the folder into conversations, takes the full transcript over the short one, and joins a subagent to its parent through the record in the parent's folder", () => {
+    const files = [...logs("p"), ...logs("c"), record("p", "c"), ...logs("q")];
+    expect(classifyStore(files, null)).toEqual([
+      { path: "c/.system_generated/logs/transcript_full.jsonl", meta: "p/.system_generated/subagents/c.json", session: "p", agent: "c" },
+      { path: "p/.system_generated/logs/transcript_full.jsonl", meta: null, session: "p", agent: null },
+      { path: "q/.system_generated/logs/transcript_full.jsonl", meta: null, session: "q", agent: null },
+    ]);
+    expect(classifyStore([`x/.system_generated/logs/transcript.jsonl`, "x/.system_generated/steps/3/output.txt"], null)).toEqual([{ path: "x/.system_generated/logs/transcript.jsonl", meta: null, session: "x", agent: null }]);
+  });
+
+  it("keeps the conversations with a session log, and a subagent's conversation with its parent's, however deep", () => {
+    const files = [...logs("p"), ...logs("c"), ...logs("g"), record("p", "c"), record("c", "g"), ...logs("q")];
+    const kept = classifyStore(files, new Set(["p"]));
+    expect(kept.map((ref) => [ref.session, ref.agent])).toEqual([["p", "c"], ["p", "g"], ["p", null]]);
+    expect(classifyStore(files, new Set())).toEqual([]);
   });
 });

@@ -10,6 +10,7 @@ import { runHook } from "../hook.ts";
 import type { HookPayload } from "../harness.ts";
 import type { Harness } from "../harness.ts";
 import { antigravity } from "./antigravity.ts";
+import { readStore, readTranscript } from "./store.ts";
 
 describe("Antigravity CLI as a harness", () => {
   it("is chosen as `antigravity`, named for the prompt, found by its hooks file or `agy`, and needs nobody to trust a folder or approve a hook", () => {
@@ -224,6 +225,51 @@ export default defineConfig([pack(demo)]);
       expect(said((await runHook(once, "session-start", sent(repo, brain, "parent", "SessionStart"), repo)).stdout)).toContain("For the builder.");
       expect(JSON.parse((await runHook(once, "stop", sent(repo, brain, "parent", "Stop"), repo)).stdout)).toMatchObject({ decision: "continue", reason: expect.stringContaining("Builder, sign off.") });
       expect(asked, "the second hook did not ask").toBe(1);
+    });
+  });
+});
+
+describe("the store of conversations, read from a folder", () => {
+  /** A home with a `brain/` of three conversations (a session, the subagent it started, and another repo's), and a repo with a session log for the first. */
+  const withBrain = (body: (home: string, repo: string) => void): void => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "flow-agy-home-")));
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "flow-agy-repo-")));
+    try {
+      const brain = join(home, ".gemini", "antigravity-cli", "brain");
+      for (const id of ["mine", "kid", "other"]) {
+        mkdirSync(join(brain, id, ".system_generated", "logs"), { recursive: true });
+        writeFileSync(join(brain, id, ".system_generated", "logs", "transcript_full.jsonl"), `{"step_index":0,"type":"USER_INPUT","content":"from ${id}","created_at":"2026-11-29T01:00:00Z"}\n`);
+      }
+      mkdirSync(join(brain, "mine", ".system_generated", "subagents"), { recursive: true });
+      writeFileSync(join(brain, "mine", ".system_generated", "subagents", "kid.json"), JSON.stringify({ conversationId: "kid", subagentDescriptor: { typeName: "reviewer", role: "Reviewer" } }));
+      mkdirSync(join(repo, ".flow", "log"), { recursive: true });
+      writeFileSync(join(repo, ".flow", "log", "mine.jsonl"), "");
+      body(home, repo);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+    }
+  };
+
+  it("holds the conversations this repo has a session log of, a subagent's among its parent's, and another repo's none", () => {
+    withBrain((home, repo) => {
+      const store = readStore(repo, home);
+      expect(store.exists).toBe(true);
+      expect(store.dir).toBe(join(home, ".gemini", "antigravity-cli", "brain"));
+      expect(store.transcripts.map((held) => [held.ref.session, held.ref.agent])).toEqual([["mine", "kid"], ["mine", null]]);
+      const [kid] = store.transcripts;
+      expect(readTranscript(store.dir, kid as (typeof store.transcripts)[number])).toEqual({
+        jsonl: expect.stringContaining("from kid"),
+        meta: { agentType: "reviewer", description: "Reviewer", toolUseId: "kid", model: null, spawnDepth: null },
+      });
+    });
+  });
+
+  it("reads every conversation of a copy kept elsewhere, and says plainly that a folder that is not there is not", () => {
+    withBrain((home, repo) => {
+      const copy = join(home, ".gemini", "antigravity-cli", "brain");
+      expect(readStore(repo, undefined, copy).transcripts.map((held) => held.ref.session).sort()).toEqual(["mine", "mine", "other"]);
+      expect(readStore(repo, join(home, "nowhere"))).toEqual({ dir: join(home, "nowhere", ".gemini", "antigravity-cli", "brain"), exists: false, transcripts: [], ignored: [] });
     });
   });
 });
