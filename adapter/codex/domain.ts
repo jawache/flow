@@ -9,7 +9,7 @@
 // for a shell command.
 
 import { parseShellSteps, type TurnAction } from "../../language/domain.ts";
-import { bashReads, hooksFileOf, repoFirst, text, type HooksFileHook, type HookEvent } from "../domain.ts";
+import { bashReads, hooksFileOf, hookLine, text, type HooksFileHook, type HookEvent } from "../domain.ts";
 import type { HookPayload, ModelRequest, SpawnMeta, TranscriptEvent, TranscriptHead, TranscriptRef } from "../harness.ts";
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
@@ -73,7 +73,7 @@ const REGISTERED: readonly HooksFileHook[] = [
  * hook in the folder the session runs in, which may be inside the repo, so git finds the repo from there.
  */
 export function hookCommand(hook: HookEvent): string {
-  return `${repoFirst("$(git rev-parse --show-toplevel)", `hook ${hook}`)}; exec flow hook ${hook}`;
+  return hookLine("$(git rev-parse --show-toplevel)", hook);
 }
 
 /** What `flow init`, `flow status` and `flow uninstall` ask of Codex's hooks file. */

@@ -1508,6 +1508,11 @@ export function repoFirst(root: string, verb: string): string {
   return `f="${root}/${PACKAGE_BIN}"; [ -f "$f" ] && exec node "$f" ${verb}`;
 }
 
+/** The command a harness's hook registration runs: the repo's own flow first, then the PATH's. `root` is how the harness's hook shell names the repo. */
+export function hookLine(root: string, hook: HookEvent): string {
+  return `${repoFirst(root, `hook ${hook}`)}; exec flow hook ${hook}`;
+}
+
 // ── the git gate ─────────────────────────────────────────────────────────────
 
 /**
@@ -4154,6 +4159,13 @@ export interface HooksFile {
   readonly retired: ReadonlyMap<string, string>;
   /** The command a registration runs for one hook. */
   readonly command: (hook: HookEvent) => string;
+  /**
+   * Where the events are in the file: the key of the object that holds them. Absent, it is `hooks`, as in Claude Code's
+   * settings file and Codex's `hooks.json`. Antigravity CLI's file holds them in a hook of its own, named by its key.
+   */
+  readonly home?: string;
+  /** The host's names of the events whose entries are a command alone, `{ type, command }`, with no matcher and no `hooks` inside. */
+  readonly flat?: readonly string[];
 }
 
 /**
@@ -4167,6 +4179,8 @@ export interface HooksFile {
 export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" | "hooks" | "registeredEvents" | "staleRegistrations" | "bareRegistrations" | "withRegistrations" | "withoutRegistrations"> & { readonly ourHookCommand: (command: string) => boolean; readonly bareHook: (command: string) => HookEvent | null } {
   const REGISTERED = spec.registered;
   const RETIRED = spec.retired;
+  const HOME = spec.home ?? "hooks";
+  const FLAT = new Set(spec.flat ?? []);
   const HOOK_REGISTRATIONS: readonly Registration[] = REGISTERED.map(({ hook, matcher }) => ({
     event: HOST_EVENT[hook],
     command: spec.command(hook),
@@ -4196,8 +4210,8 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
 
   /** Every hook array in a settings file, by event. Loose: it is somebody's hand-edited JSON. */
   function hookArrays(settings: unknown): Record<string, unknown[]> {
-    const held = (settings && typeof settings === "object" ? settings : {}) as { hooks?: unknown };
-    const hooks = (held.hooks && typeof held.hooks === "object" ? held.hooks : {}) as Record<string, unknown>;
+    const held = (settings && typeof settings === "object" ? settings : {}) as Record<string, unknown>;
+    const hooks = (held[HOME] && typeof held[HOME] === "object" ? held[HOME] : {}) as Record<string, unknown>;
     const out: Record<string, unknown[]> = {};
     for (const [event, value] of Object.entries(hooks)) if (Array.isArray(value)) out[event] = value;
     return out;
@@ -4214,8 +4228,14 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
     return typeof command === "string" ? command : null;
   }
 
+  /** Is this entry a command alone, as a flat event holds one? */
+  function isBare(entry: unknown): boolean {
+    return commandOf(entry) !== null && !Array.isArray((entry as { hooks?: unknown }).hooks);
+  }
+
   /** The commands of one entry of a hook array. */
   function commandsOf(entry: unknown): string[] {
+    if (isBare(entry)) return [commandOf(entry) as string];
     const inner = (entry as { hooks?: unknown } | null)?.hooks;
     if (!Array.isArray(inner)) return [];
     return inner.flatMap((held) => commandOf(held) ?? []);
@@ -4267,6 +4287,7 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
   function withoutOurs(entries: readonly unknown[]): unknown[] {
     return entries.flatMap((entry) => {
       if (!isOurs(entry)) return [entry];
+      if (isBare(entry)) return [];
       const shared = entry as Record<string, unknown> & { hooks: unknown[] };
       const kept = shared.hooks.filter((inner) => {
         const command = commandOf(inner);
@@ -4286,7 +4307,7 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
   function rewrittenOurs(settings: unknown, stale: ReadonlySet<string>, bare: ReadonlySet<string>): Record<string, unknown> {
     const held = (settings && typeof settings === "object" ? settings : {}) as Record<string, unknown>;
     const arrays = hookArrays(settings);
-    const hooks: Record<string, unknown> = { ...(held["hooks"] as Record<string, unknown> | undefined) };
+    const hooks: Record<string, unknown> = { ...(held[HOME] as Record<string, unknown> | undefined) };
     const matcherOf = new Map(HOOK_REGISTRATIONS.map((r) => [r.event, r.matcher]));
     const emptied = new Set<string>();
     for (const event of new Set([...stale, ...bare])) {
@@ -4298,6 +4319,10 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
       }
       hooks[event] = (arrays[event] ?? []).map((entry) => {
         if (!isOurs(entry)) return entry;
+        if (isBare(entry)) {
+          const word = bareHook(commandOf(entry) as string);
+          return word === null ? entry : { ...(entry as Record<string, unknown>), command: spec.command(word) };
+        }
         const ours = entry as Record<string, unknown> & { hooks: unknown[] };
         return {
           ...ours,
@@ -4335,10 +4360,12 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
     for (const registration of wanted) {
       hooks[registration.event] = [
         ...(arrays[registration.event] ?? []),
-        {
-          ...(registration.matcher === undefined ? {} : { matcher: registration.matcher }),
-          hooks: [{ type: "command", command: registration.command }],
-        },
+        FLAT.has(registration.event)
+          ? { type: "command", command: registration.command }
+          : {
+              ...(registration.matcher === undefined ? {} : { matcher: registration.matcher }),
+              hooks: [{ type: "command", command: registration.command }],
+            },
       ];
     }
     // THE REPORT, in registration order: each event added, rewritten or removed, once, with why.
@@ -4352,7 +4379,7 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
       if (why.length > 0) changed.push(`${event} (${why.join(", ")})`);
       else if (!already.has(event) && !RETIRED.has(event)) changed.push(event);
     }
-    return { settings: { ...base, hooks }, changed };
+    return { settings: { ...base, [HOME]: hooks }, changed };
   }
 
   /**
@@ -4372,7 +4399,7 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
     const held = settings as Record<string, unknown>;
     const ours = new Set(removed);
     const hooks: Record<string, unknown> = {};
-    for (const [event, value] of Object.entries(held["hooks"] as Record<string, unknown>)) {
+    for (const [event, value] of Object.entries(held[HOME] as Record<string, unknown>)) {
       if (!ours.has(event)) {
         hooks[event] = value;
         continue;
@@ -4380,8 +4407,8 @@ export function hooksFileOf(spec: HooksFile): Pick<Registering, "registrations" 
       const left = withoutOurs(value as unknown[]);
       if (left.length > 0) hooks[event] = left;
     }
-    const rest = Object.fromEntries(Object.entries(held).filter(([key]) => key !== "hooks"));
-    return { settings: Object.keys(hooks).length === 0 ? rest : { ...held, hooks }, removed };
+    const rest = Object.fromEntries(Object.entries(held).filter(([key]) => key !== HOME));
+    return { settings: Object.keys(hooks).length === 0 ? rest : { ...held, [HOME]: hooks }, removed };
   }
 
   return { registrations: HOOK_REGISTRATIONS, hooks: HOOK_COSTS, ourHookCommand, bareHook, registeredEvents, staleRegistrations, bareRegistrations, withRegistrations, withoutRegistrations };

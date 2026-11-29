@@ -3,7 +3,7 @@
 // The hook payload and the answers are every harness's and are in ../domain.ts.
 
 import { parseShellSteps, type TurnAction } from "../../language/domain.ts";
-import { bashReads, hooksFileOf, type HooksFileHook, relativise, repoFirst, text, type HookEvent } from "../domain.ts";
+import { bashReads, hooksFileOf, type HooksFileHook, hookLine, relativise, text, type HookEvent } from "../domain.ts";
 import type { HookPayload, ModelRequest, ToolAction, Spawn, SpawnMeta, Steer, TranscriptEvent, TranscriptHead, TranscriptRef } from "../harness.ts";
 
 
@@ -667,7 +667,7 @@ const RETIRED: ReadonlyMap<string, string> = new Map([["PostToolUseFailure", "po
  * commands, runs it once when it is in both.
  */
 export function hookCommand(hook: HookEvent): string {
-  return `${repoFirst("$CLAUDE_PROJECT_DIR", `hook ${hook}`)}; exec flow hook ${hook}`;
+  return hookLine("$CLAUDE_PROJECT_DIR", hook);
 }
 
 /** What `flow init`, `flow status` and `flow uninstall` ask of Claude Code's settings file, and the two readers of a command that `flow init` also uses. */
