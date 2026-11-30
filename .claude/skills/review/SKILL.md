@@ -61,7 +61,7 @@ The numbers come from `flow facts` (this repo's `docs/user/reference/facts.md`) 
 
 ## Steps
 
-- `DRV-S1` List the issues that finished yesterday in every project. → P-ISSUES
+- `DRV-S1` List the issues that finished yesterday in every project, on this machine and on each peer. → P-ISSUES
 - `DRV-S2` Run `flow facts` for each of those issues. → P-FACTS
 - `DRV-S3` Read each issue's cost per stage, its cards and its waits from its record. → P-RECORD
 - `DRV-S4` Find where requests fell between a failed test run and the next passing one, and what turned the runs red.
@@ -83,13 +83,16 @@ The numbers come from `flow facts` (this repo's `docs/user/reference/facts.md`) 
 
 ### P-ISSUES
 
-1. `work repo list` prints each project's path and record.
-2. In each record, an issue finished yesterday when its `log.jsonl` has a `Moved to Done.` event dated yesterday.
+1. `work repo list` prints each project's path and record on this machine.
+2. The peers are the `name` values under `peers:` in `~/.work/config.yml`. Each name is also an SSH host.
+3. For each peer, `ssh <peer> 'zsh -lic "work repo list"'` prints its projects. A peer's checkout, and its `work.yml`, are read over `ssh <peer>`.
+4. Every record is in `~/Library/CloudStorage/Dropbox/work/`, so a peer's record is read here.
+5. In each record, an issue finished yesterday when its `log.jsonl` has a `Moved to Done.` event dated yesterday.
 
 ### P-FACTS
 
 1. work keeps a finished issue's transcripts in its record, under `transcripts/`, and its flow logs under `flow-log/`.
-2. In the project's checkout, with this repo's own flow: `flow facts --transcripts <record>/transcripts --log <record>/flow-log --all --json`. It reads `TYPESAFE_API_KEY` from this repo's `.env` file, which git ignores.
+2. In the project's checkout, or in this repo's checkout for a peer's project, with this repo's own flow: `flow facts --transcripts <record>/transcripts --log <record>/flow-log --all --json`. It reads `TYPESAFE_API_KEY` from this repo's `.env` file, which git ignores.
 
 ### P-RECORD
 
@@ -104,5 +107,5 @@ The numbers come from `flow facts` (this repo's `docs/user/reference/facts.md`) 
 
 ### P-FILE
 
-1. In the finding's project: `work issue new --title "<the title the report offered>" --body -`, with the finding's rows as the body.
+1. In the finding's project, over `ssh <peer>` for a peer's project: `work issue new --title "<the title the report offered>" --body -`, with the finding's rows as the body.
 2. Write the new issue's id on the card's thread as an FYI.
