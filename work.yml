@@ -33,6 +33,7 @@ environments:                                        # flow guards itself throug
 
 sessions:                                            # default is every numbered issue's session; any other entry is a standing issue
   default:
+    keep_alive: 4h                                   # how long a waiting session's prompt cache is kept: 4 hours
     environment: worktree
     agent: leader
     sleep_after: off                                 # how long a session is idle before its leader is put to sleep; 0 or off never sleeps
@@ -44,6 +45,7 @@ sessions:                                            # default is every numbered
       [work] This session was resumed. Re-read .work/{issue}/, its issue.md, its tasks and its log, and continue from where it stands.
 
   manager:                                           # the manager, flow-session-manager, in the main checkout: woken by the rules under `on`, never on a timer
+    keep_alive: 4h                                   # how long a waiting session's prompt cache is kept: 4 hours
     sleep_after: off                                 # never put to sleep
     icon: "🧭"
     agent: manager
@@ -53,7 +55,7 @@ sessions:                                            # default is every numbered
     resumed: |
       [work] Resumed. Re-read .work/{issue}/log.jsonl before acting on what you are typed next.
 
-  updater: { icon: "📦", agent: updater, sleep_after: off }   # the updater, flow-session-updater, in the main checkout: woken by the rule `update` under `on`
+  updater: { icon: "📦", agent: updater, sleep_after: off, keep_alive: 4h }   # the updater, flow-session-updater, in the main checkout: woken by the rule `update` under `on`
 types:                                               # each type of issue, and the stages of the line it skips; the first type is the default
   feature: {}
   bug:   { skip: [Docs, Trial] }
